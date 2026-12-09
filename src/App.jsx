@@ -3862,8 +3862,8 @@ function MixerModal({ onClose }) {
                   <div className="flex items-center gap-2 min-w-0">
                     <Droplets size={18} color={ORANGE} />
                     <div className="min-w-0">
-                      <div className="text-white/40 text-[10px] uppercase tracking-wide truncate">Batch water tank</div>
-                      <div className="text-white text-sm font-semibold truncate" style={{ fontFamily: C.cond }}>{w.station || "Batch Plant"}</div>
+                      <div className="text-white/40 text-[10px] uppercase tracking-wide truncate">Water temp</div>
+                      <div className="text-white text-sm font-semibold truncate" style={{ fontFamily: C.cond }}>{w.station || "Water Tank"}</div>
                     </div>
                   </div>
                   <div className="text-right shrink-0 ml-2">
@@ -8274,13 +8274,10 @@ function DispatchApp({ email, role, onLogout }) {
   const currentPours = activeOrders.filter(isLivePour).sort(byTimeAsc);
   const todayOrders = activeOrders.filter((o) => !isLivePour(o) && orderDay(o.when, today) === "today").sort(byTimeAsc);
   const upcomingOrders = activeOrders.filter((o) => !isLivePour(o) && orderDay(o.when, today) === "upcoming");
-  // Live batch-water-tank temp for the header readout (newest station). Greyed/red
-  // via the same freshness rules as the mixer probe if the node stops reporting.
-  const batchWater = waterTemps[0] || null;
-  const waterAge = batchWater ? mixerAge(batchWater.received_at) : null;
-  const waterColor = waterAge ? mixerColor(waterAge) : "#fff";
-  const waterF = batchWater && batchWater.temp_f != null
-    ? `${Number(batchWater.temp_f).toLocaleString(undefined, { maximumFractionDigits: 1 })}°F` : "—";
+  // Live water-tank temps for the header readout — one pill per station (Water Tank,
+  // and a separate batch-water station later). Greyed/red via the same freshness
+  // rules as the mixer probe if a node stops reporting.
+  const fmtTempF = (v) => (v == null ? "—" : `${Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 })}°F`);
   // Customer-placed requests waiting for dispatch to confirm — the first thing the
   // phone "Now" view surfaces. They still live in Today/Upcoming by date.
   const requestedOrders = activeOrders.filter((o) => o.status === "requested").sort((a, b) => String(a.when).localeCompare(String(b.when)) || byTimeAsc(a, b));
@@ -8567,9 +8564,12 @@ function DispatchApp({ email, role, onLogout }) {
                   compact 3-up strip below instead, so they never wrap around the title. */}
               <div className="hidden lg:contents">
               <span className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: GREEN + "1a", border: `1px solid ${GREEN}55`, fontFamily: C.body }}><CheckCircle2 size={17} color={GREEN} /><span className="text-white/55">Poured today</span><span className="font-bold" style={{ color: GREEN }}>{fmtYards(bonusYards ?? completedTodayYards)} CY</span></span>
-              {batchWater && (
-                <span className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${ORANGE}55`, fontFamily: C.body }} title={`Batch water tank · ${batchWater.station || "Batch Plant"}${waterAge?.label ? ` · ${waterAge.label}` : ""}`}><Droplets size={17} color={ORANGE} /><span className="text-white/55">Batch water</span><span className="font-bold" style={{ color: waterColor }}>{waterF}</span></span>
-              )}
+              {waterTemps.map((w) => {
+                const age = mixerAge(w.received_at);
+                return (
+                  <span key={w.station} className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${ORANGE}55`, fontFamily: C.body }} title={`${w.station} temp${age.label ? ` · ${age.label}` : ""}`}><Droplets size={17} color={ORANGE} /><span className="text-white/55">{w.station}</span><span className="font-bold" style={{ color: mixerColor(age) }}>{fmtTempF(w.temp_f)}</span></span>
+                );
+              })}
               </div>
             </div>
             <div className="shrink-0 hidden md:flex"><WeatherBar /></div>
@@ -8605,11 +8605,12 @@ function DispatchApp({ email, role, onLogout }) {
           {/* Daily yardage bonus — the batch plant operator watches this from here. */}
           <div className="shrink-0"><DailyGoal compact refreshKey={completedTodayYards} onYards={setBonusYards} /></div>
 
-          {/* Phone / tablet: the stats in one compact row. */}
-          <div className="lg:hidden shrink-0 grid grid-cols-2 gap-1.5">
+          {/* Phone / tablet: the stats in one compact wrap-around row. */}
+          <div className="lg:hidden shrink-0 flex flex-wrap gap-1.5">
             {[[CheckCircle2, GREEN, "Poured", fmtYards(bonusYards ?? completedTodayYards) + " CY", GREEN, GREEN + "1a", GREEN + "55"],
-              [Droplets, ORANGE, "Batch water", waterF, waterColor, NAVY, `${ORANGE}55`]].map(([Icon, ic, label, value, vc, bg, bd]) => (
-              <div key={label} className="flex items-center justify-center gap-1 rounded-full px-1.5 py-1.5 min-w-0" style={{ background: bg, border: `1px solid ${bd}`, fontFamily: C.body }}>
+              ...waterTemps.map((w) => [Droplets, ORANGE, w.station, fmtTempF(w.temp_f), mixerColor(mixerAge(w.received_at)), NAVY, `${ORANGE}55`])
+            ].map(([Icon, ic, label, value, vc, bg, bd]) => (
+              <div key={label} className="flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 min-w-0" style={{ background: bg, border: `1px solid ${bd}`, fontFamily: C.body }}>
                 <Icon size={13} color={ic} className="shrink-0" />
                 <span className="text-white/55 text-[10px] truncate">{label}</span>
                 <span className="text-xs font-bold whitespace-nowrap" style={{ color: vc }}>{value}</span>
