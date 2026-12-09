@@ -140,7 +140,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Nov14-v108";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Dec08-v109";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -8075,6 +8075,7 @@ function DispatchApp({ email, role, onLogout }) {
   const [orders, setOrders] = useState([]);
   const [trucks, setTrucks] = useState([]);
   const [drivers, setDrivers] = useState([]);   // assignable driver names (from driver logins)
+  const [waterTemps, setWaterTemps] = useState([]);   // live batch-water-tank temp(s) for the header readout
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [showNew, setShowNew] = useState(false);   // "New order" modal
@@ -8195,10 +8196,11 @@ function DispatchApp({ email, role, onLogout }) {
   // outage). Any success clears it and resets the streak.
   const refresh = async () => {
     try {
-      const [os, ts, ds] = await Promise.all([getOrders(), getTrucks(), getDrivers().catch(() => [])]);
+      const [os, ts, ds, wt] = await Promise.all([getOrders(), getTrucks(), getDrivers().catch(() => []), getWaterTankTemps().catch(() => [])]);
       setOrders(os);
       setTrucks(ts);
       setDrivers(ds || []);
+      setWaterTemps(Array.isArray(wt) ? wt : []);
       failStreak.current = 0;
       loadedOnce.current = true;
       setErr("");
@@ -8272,6 +8274,13 @@ function DispatchApp({ email, role, onLogout }) {
   const currentPours = activeOrders.filter(isLivePour).sort(byTimeAsc);
   const todayOrders = activeOrders.filter((o) => !isLivePour(o) && orderDay(o.when, today) === "today").sort(byTimeAsc);
   const upcomingOrders = activeOrders.filter((o) => !isLivePour(o) && orderDay(o.when, today) === "upcoming");
+  // Live batch-water-tank temp for the header readout (newest station). Greyed/red
+  // via the same freshness rules as the mixer probe if the node stops reporting.
+  const batchWater = waterTemps[0] || null;
+  const waterAge = batchWater ? mixerAge(batchWater.received_at) : null;
+  const waterColor = waterAge ? mixerColor(waterAge) : "#fff";
+  const waterF = batchWater && batchWater.temp_f != null
+    ? `${Number(batchWater.temp_f).toLocaleString(undefined, { maximumFractionDigits: 1 })}°F` : "—";
   // Customer-placed requests waiting for dispatch to confirm — the first thing the
   // phone "Now" view surfaces. They still live in Today/Upcoming by date.
   const requestedOrders = activeOrders.filter((o) => o.status === "requested").sort((a, b) => String(a.when).localeCompare(String(b.when)) || byTimeAsc(a, b));
@@ -8557,9 +8566,10 @@ function DispatchApp({ email, role, onLogout }) {
               {/* Full-size stat pills only on a wide (lg) screen; phones and tablets get the
                   compact 3-up strip below instead, so they never wrap around the title. */}
               <div className="hidden lg:contents">
-              <span className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.12)", fontFamily: C.body }}><Package size={17} color={ORANGE} /><span className="text-white/55">Today</span><span className="text-white font-bold">{todayOrders.length}</span></span>
-              <span className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.12)", fontFamily: C.body }}><CalendarPlus size={17} color={ORANGE_HOT} /><span className="text-white/55">Scheduled</span><span className="text-white font-bold">{upcomingOrders.length}</span></span>
               <span className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: GREEN + "1a", border: `1px solid ${GREEN}55`, fontFamily: C.body }}><CheckCircle2 size={17} color={GREEN} /><span className="text-white/55">Poured today</span><span className="font-bold" style={{ color: GREEN }}>{fmtYards(bonusYards ?? completedTodayYards)} CY</span></span>
+              {batchWater && (
+                <span className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${ORANGE}55`, fontFamily: C.body }} title={`Batch water tank · ${batchWater.station || "Batch Plant"}${waterAge?.label ? ` · ${waterAge.label}` : ""}`}><Droplets size={17} color={ORANGE} /><span className="text-white/55">Batch water</span><span className="font-bold" style={{ color: waterColor }}>{waterF}</span></span>
+              )}
               </div>
             </div>
             <div className="shrink-0 hidden md:flex"><WeatherBar /></div>
@@ -8595,11 +8605,10 @@ function DispatchApp({ email, role, onLogout }) {
           {/* Daily yardage bonus — the batch plant operator watches this from here. */}
           <div className="shrink-0"><DailyGoal compact refreshKey={completedTodayYards} onYards={setBonusYards} /></div>
 
-          {/* Phone / tablet: the three stats in one compact row (they stacked one per line before). */}
-          <div className="lg:hidden shrink-0 grid grid-cols-3 gap-1.5">
-            {[[Package, ORANGE, "Today", todayOrders.length, "#fff", NAVY, "rgba(255,255,255,0.12)"],
-              [CalendarPlus, ORANGE_HOT, "Scheduled", upcomingOrders.length, "#fff", NAVY, "rgba(255,255,255,0.12)"],
-              [CheckCircle2, GREEN, "Poured", fmtYards(bonusYards ?? completedTodayYards) + " CY", GREEN, GREEN + "1a", GREEN + "55"]].map(([Icon, ic, label, value, vc, bg, bd]) => (
+          {/* Phone / tablet: the stats in one compact row. */}
+          <div className="lg:hidden shrink-0 grid grid-cols-2 gap-1.5">
+            {[[CheckCircle2, GREEN, "Poured", fmtYards(bonusYards ?? completedTodayYards) + " CY", GREEN, GREEN + "1a", GREEN + "55"],
+              [Droplets, ORANGE, "Batch water", waterF, waterColor, NAVY, `${ORANGE}55`]].map(([Icon, ic, label, value, vc, bg, bd]) => (
               <div key={label} className="flex items-center justify-center gap-1 rounded-full px-1.5 py-1.5 min-w-0" style={{ background: bg, border: `1px solid ${bd}`, fontFamily: C.body }}>
                 <Icon size={13} color={ic} className="shrink-0" />
                 <span className="text-white/55 text-[10px] truncate">{label}</span>
