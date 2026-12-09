@@ -504,6 +504,12 @@ export function resetMixerTotal(truck, metric) {
     body: JSON.stringify({ truck, metric }),
   })
 }
+// Latest batch-water-tank temp per station (one row each), newest first. Each row:
+// { station, temp_c, temp_f, fw, received_at }. Posted by the standalone water-temp
+// node; read-only, no auth.
+export function getWaterTankTemps() {
+  return request('/api/mixer/water_temp')
+}
 // The individual fuel fills for one truck, newest first (staff only).
 export function getTruckFuel(label) {
   return request(`/trucks/${encodeURIComponent(label)}/fuel`)
