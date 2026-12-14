@@ -7641,13 +7641,17 @@ function AggregateTicketsModal({ onClose }) {
   const [ef, setEf] = useState({});
   const [openPhotos, setOpenPhotos] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [rates, setRates] = useState({});            // material id -> {cost_rate, haul_rate}
+  const [rates, setRates] = useState({});            // material id -> {cost_rate}
+  const [haul, setHaul] = useState("");              // ONE haul $/ton shared by every aggregate
 
   const load = async () => {
     try {
       const [d, o] = await Promise.all([getWeightTickets({ from, to }), getWeightTicketOptions()]);
       setData(d); setOptions(o);
-      setRates(Object.fromEntries((o.materials || []).map((m) => [m.id, { cost_rate: m.cost_rate ?? 0, haul_rate: m.haul_rate ?? 0 }])));
+      setRates(Object.fromEntries((o.materials || []).map((m) => [m.id, { cost_rate: m.cost_rate ?? 0 }])));
+      // Haul is one rate for all aggregates; show the highest stored one so a
+      // material still on an older rate gets brought up to it on the next save.
+      setHaul(Math.max(0, ...(o.materials || []).map((m) => Number(m.haul_rate) || 0)));
     } catch (e) { setMsg({ ok: false, text: e.message }); }
   };
   useEffect(() => { load(); }, [from, to]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -7695,8 +7699,8 @@ function AggregateTicketsModal({ onClose }) {
     try {
       for (const m of mats) {
         const r = rates[m.id] || {};
-        if (Number(r.cost_rate) !== Number(m.cost_rate ?? 0) || Number(r.haul_rate) !== Number(m.haul_rate ?? 0)) {
-          await updateMaterial(m.id, { cost_rate: Number(r.cost_rate) || 0, haul_rate: Number(r.haul_rate) || 0 });
+        if (Number(r.cost_rate) !== Number(m.cost_rate ?? 0) || Number(haul) !== Number(m.haul_rate ?? 0)) {
+          await updateMaterial(m.id, { cost_rate: Number(r.cost_rate) || 0, haul_rate: Number(haul) || 0 });
         }
       }
       setMsg({ ok: true, text: "Default rates saved — they apply to tickets logged from now on (existing tickets keep their rates)." });
@@ -7780,14 +7784,16 @@ function AggregateTicketsModal({ onClose }) {
           {tab === "rates" && (
             <div className="rounded-xl p-3" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.08)" }}>
               <div className="text-white text-sm font-semibold mb-1" style={{ fontFamily: C.cond }}>Default $/ton by material</div>
-              <p className="text-white/45 text-xs mb-3">Every new ticket snapshots these rates: <b className="text-white/70">material</b> is what the pit charges per ton (the same $/ton the Materials tracker costs usage at); <b className="text-white/70">haul</b> is what it costs to truck a ton in. Correct a single ticket's rates in its edit row.</p>
+              <p className="text-white/45 text-xs mb-3">Every new ticket snapshots these rates: <b className="text-white/70">material</b> is what the pit charges per ton (the same $/ton the Materials tracker costs usage at); <b className="text-white/70">haul</b> is what it costs to truck a ton in — one rate for every aggregate. Correct a single ticket's rates in its edit row.</p>
+              {mats.length > 0 && (
+                <label className="block max-w-[220px] mb-3 text-[10px] text-white/45 uppercase tracking-wide">Haul $/ton · all aggregates<input type="number" step="0.01" value={haul} onChange={(e) => setHaul(e.target.value)} className={inCls} style={{ ...inSt, background: NAVY_DEEP }} /></label>
+              )}
               {mats.length === 0 ? <div className="text-white/40 text-sm">No aggregate materials set up.</div> : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {mats.map((m) => (
-                    <div key={m.id} className="rounded-lg p-2.5 grid grid-cols-2 gap-2 items-end" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.1)" }}>
-                      <div className="col-span-2 text-white font-bold" style={{ fontFamily: C.cond }}>{m.name}</div>
+                    <div key={m.id} className="rounded-lg p-2.5 grid grid-cols-1 gap-2 items-end" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.1)" }}>
+                      <div className="text-white font-bold" style={{ fontFamily: C.cond }}>{m.name}</div>
                       <label className="text-[10px] text-white/45 uppercase tracking-wide">Material $/ton<input type="number" step="0.01" value={rates[m.id]?.cost_rate ?? ""} onChange={(e) => setRates({ ...rates, [m.id]: { ...rates[m.id], cost_rate: e.target.value } })} className={inCls} style={{ ...inSt, background: NAVY }} /></label>
-                      <label className="text-[10px] text-white/45 uppercase tracking-wide">Haul $/ton<input type="number" step="0.01" value={rates[m.id]?.haul_rate ?? ""} onChange={(e) => setRates({ ...rates, [m.id]: { ...rates[m.id], haul_rate: e.target.value } })} className={inCls} style={{ ...inSt, background: NAVY }} /></label>
                     </div>
                   ))}
                 </div>
