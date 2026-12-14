@@ -9876,7 +9876,11 @@ function DriverApp({ driver, onLogout }) {
   // truck on their load. "—" means unassigned, so treat it as none.
   const _tl = (t) => (t && t !== "—" ? t : null);
   const _orderTruck = (o) => _tl(o?.truck) || (o?.loads || []).map((l) => _tl(l.truck)).find(Boolean) || null;
-  const myTruck = _orderTruck(active) || orders.map(_orderTruck).find(Boolean) || null;
+  // A load is "running" if the open delivery is live, or — on the main list where no
+  // delivery is open — if any of today's deliveries is in a live status. The drum card
+  // keys off this so it shows on the main driver page, not only inside an open delivery.
+  const liveOrder = (active && LIVE_STATUSES.includes(active.status)) ? active : (orders.find((o) => LIVE_STATUSES.includes(o.status)) || null);
+  const myTruck = _orderTruck(liveOrder) || _orderTruck(active) || orders.map(_orderTruck).find(Boolean) || null;
   const myTruckRow = myTruck ? trucks.find((t) => t.label === myTruck) : null;
   // Concrete-temp readout is OFF for now — 7329's probe is being replaced (2026-12-13).
   // Flip SHOW_CONCRETE_TEMP back to true once the new probe is posting.
@@ -9891,7 +9895,7 @@ function DriverApp({ driver, onLogout }) {
   const myRevs = myTruckRow?.mixer_total_revs ?? null;
   const myRpm = myTruckRow?.mixer_avg_rpm ?? null;
   const myRevsAge = mixerAge(myTruckRow?.mixer_revs_at);
-  const loadRunning = !!(active && LIVE_STATUSES.includes(active.status));
+  const loadRunning = !!liveOrder;
   // Live drum direction → a charging/discharging pill (only when the reading is fresh).
   const myDir = myTruckRow?.mixer_dir ?? null;
   const DRUM_DIR = { charge: ["Charging", "#7ed07e"], discharge: ["Discharging", "#ffb74d"], idle: ["Idle", "rgba(255,255,255,0.45)"] };
