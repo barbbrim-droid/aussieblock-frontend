@@ -9892,6 +9892,11 @@ function DriverApp({ driver, onLogout }) {
   const myRpm = myTruckRow?.mixer_avg_rpm ?? null;
   const myRevsAge = mixerAge(myTruckRow?.mixer_revs_at);
   const loadRunning = !!(active && LIVE_STATUSES.includes(active.status));
+  // Live drum direction → a charging/discharging pill (only when the reading is fresh).
+  const myDir = myTruckRow?.mixer_dir ?? null;
+  const DRUM_DIR = { charge: ["Charging", "#7ed07e"], discharge: ["Discharging", "#ffb74d"], idle: ["Idle", "rgba(255,255,255,0.45)"] };
+  const [myDirLabel, myDirColor] = DRUM_DIR[myDir] || [null, null];
+  const showDir = loadRunning && myDirLabel && !myRevsAge.stale;
   // A continuous pour keeps its tickets on the loads, not the order. Show the
   // driver ONLY the load(s) they drove (matched by name) — not the whole pour —
   // otherwise Rodney sees every truck's ticket instead of just his.
@@ -10013,6 +10018,11 @@ function DriverApp({ driver, onLogout }) {
                       {myRpm != null ? `${Number(myRpm).toFixed(1)} rpm` : ""}{myRevsAge.stale ? `${myRpm != null ? " · " : ""}${myRevsAge.dead ? "sensor down? " : "last "}${myRevsAge.label}` : ""}
                     </div>
                   )}
+                  {showDir && (
+                    <div className="flex justify-center mt-1.5">
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full" style={{ background: myDirColor + "22", color: myDirColor }}>{myDirLabel}</span>
+                    </div>
+                  )}
                 </div>
               )}
               {orders.length === 0 ? (
@@ -10102,6 +10112,7 @@ function DriverApp({ driver, onLogout }) {
                       {myRpm != null && <span className="text-xs font-semibold">· {Number(myRpm).toFixed(1)} rpm</span>}
                       {myRevsAge.stale && <span className="text-xs font-semibold">{myRevsAge.dead ? "· sensor down? " : "· "}{myRevsAge.label}</span>}
                     </span>
+                    {showDir && <span className="text-xs font-semibold px-2 py-0.5 rounded-full shrink-0" style={{ background: myDirColor + "22", color: myDirColor }}>{myDirLabel}</span>}
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-y-3 gap-x-3 mt-3.5 text-sm md:text-base">
