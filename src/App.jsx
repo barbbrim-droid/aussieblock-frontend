@@ -9971,7 +9971,26 @@ function DriverApp({ driver, onLogout }) {
                 under 1024 CSS px (a 1280x800 screen at 1.5x density is 853), so
                 gating this on lg left them stuck in the phone layout. */}
             <div className={`overflow-y-auto overscroll-contain p-4 md:p-3 md:w-64 lg:w-72 md:shrink-0 md:border-r md:border-white/10 ${active ? "hidden md:block" : "w-full"}`}>
-              <DailyGoal />
+              <div className="mb-3"><DailyGoal compact /></div>
+              {loadRunning && myRevs != null && (
+                <div className="w-full rounded-xl py-3 md:py-4 mb-3" style={{ background: NAVY, border: `1px solid ${mixerColor(myRevsAge)}73` }}>
+                  <div className="flex items-center justify-center gap-2.5">
+                    <RefreshCw size={22} color={mixerColor(myRevsAge)} />
+                    <span className="text-white/60 text-sm font-semibold uppercase tracking-wide">Drum revs</span>
+                    <span className="text-3xl font-bold leading-none" style={{ color: mixerColor(myRevsAge), fontFamily: C.cond }}>{Number(myRevs).toLocaleString()}</span>
+                  </div>
+                  {(myRpm != null || myRevsAge.stale) && (
+                    <div className="text-center mt-1.5 text-xs font-semibold" style={{ color: mixerColor(myRevsAge), fontFamily: C.body }}>
+                      {myRpm != null ? `${Number(myRpm).toFixed(1)} rpm` : ""}{myRevsAge.stale ? `${myRpm != null ? " · " : ""}${myRevsAge.dead ? "sensor down? " : "last "}${myRevsAge.label}` : ""}
+                    </div>
+                  )}
+                  {showDir && (
+                    <div className="flex justify-center mt-1.5">
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full" style={{ background: myDirColor + "22", color: myDirColor }}>{myDirLabel}</span>
+                    </div>
+                  )}
+                </div>
+              )}
               {/* Tablet: the two tool buttons share one row so the delivery list starts
                   higher — in landscape the screen is short and they were eating a third of it. */}
               <div className="md:grid md:grid-cols-3 md:gap-2 md:mb-3">
@@ -10002,25 +10021,6 @@ function DriverApp({ driver, onLogout }) {
                   {myBatt != null && (
                     <div className="flex items-center justify-center gap-1.5 mt-2 text-xs font-semibold" style={{ color: myBatt < 20 ? "#ef5350" : myBatt < 50 ? "#ffb74d" : "#7ed07e" }}>
                       <Battery size={13} /> Sensor battery {Math.round(myBatt)}%
-                    </div>
-                  )}
-                </div>
-              )}
-              {loadRunning && myRevs != null && (
-                <div className="w-full rounded-xl py-3 md:py-4 mb-3" style={{ background: NAVY, border: `1px solid ${mixerColor(myRevsAge)}73` }}>
-                  <div className="flex items-center justify-center gap-2.5">
-                    <RefreshCw size={22} color={mixerColor(myRevsAge)} />
-                    <span className="text-white/60 text-sm font-semibold uppercase tracking-wide">Drum revs</span>
-                    <span className="text-3xl font-bold leading-none" style={{ color: mixerColor(myRevsAge), fontFamily: C.cond }}>{Number(myRevs).toLocaleString()}</span>
-                  </div>
-                  {(myRpm != null || myRevsAge.stale) && (
-                    <div className="text-center mt-1.5 text-xs font-semibold" style={{ color: mixerColor(myRevsAge), fontFamily: C.body }}>
-                      {myRpm != null ? `${Number(myRpm).toFixed(1)} rpm` : ""}{myRevsAge.stale ? `${myRpm != null ? " · " : ""}${myRevsAge.dead ? "sensor down? " : "last "}${myRevsAge.label}` : ""}
-                    </div>
-                  )}
-                  {showDir && (
-                    <div className="flex justify-center mt-1.5">
-                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full" style={{ background: myDirColor + "22", color: myDirColor }}>{myDirLabel}</span>
                     </div>
                   )}
                 </div>
