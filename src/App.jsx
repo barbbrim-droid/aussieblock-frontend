@@ -9271,6 +9271,7 @@ function DeliveryTicketModal({ order, onClose }) {
         ${r("Admixtures", order.admixtures)}${r("For", order.use_for)}
         ${r("Driver", order.driver)}${r("Truck", order.truck)}
         ${r("Water added on site", order.water_added ? order.water_added + " gal" : "")}
+        ${r("Drum revolutions", order.mixer_total_revs != null ? Number(order.mixer_total_revs).toLocaleString() : "")}
         ${r("Date / time", [order.when, order.time].filter(Boolean).join(" "))}
         ${r("Signed by", order.signed_by)}${r("Signed at", signedAt)}
       </table>
@@ -9298,6 +9299,7 @@ function DeliveryTicketModal({ order, onClose }) {
           <Row label="Driver" val={order.driver} />
           <Row label="Truck" val={order.truck} />
           <Row label="Water added on site" val={order.water_added ? `${order.water_added} gal` : "—"} />
+          <Row label="Drum revolutions" val={order.mixer_total_revs != null ? Number(order.mixer_total_revs).toLocaleString() : ""} />
           <Row label="Signed by" val={order.signed_by} />
           <Row label="Signed at" val={signedAt} />
           <div className="mt-3">
@@ -9876,11 +9878,20 @@ function DriverApp({ driver, onLogout }) {
   const _orderTruck = (o) => _tl(o?.truck) || (o?.loads || []).map((l) => _tl(l.truck)).find(Boolean) || null;
   const myTruck = _orderTruck(active) || orders.map(_orderTruck).find(Boolean) || null;
   const myTruckRow = myTruck ? trucks.find((t) => t.label === myTruck) : null;
-  const myTemp = myTruckRow?.mixer_temp_f ?? null;
+  // Concrete-temp readout is OFF for now — 7329's probe is being replaced (2026-12-13).
+  // Flip SHOW_CONCRETE_TEMP back to true once the new probe is posting.
+  const SHOW_CONCRETE_TEMP = false;
+  const myTemp = SHOW_CONCRETE_TEMP ? (myTruckRow?.mixer_temp_f ?? null) : null;
   // Same staleness read as the dispatch board — a driver looking at a big 3-digit
   // temperature should be able to see when it's hours old rather than live.
   const myTempAge = mixerAge(myTruckRow?.mixer_updated_at);
   const myBatt = myTruckRow?.mixer_batt_pct ?? null;
+  // Live drum rotation for the active load. TxDOT wants total revolutions; the drum
+  // node posts running totals every ~30 s while dispatch shows the truck on a load.
+  const myRevs = myTruckRow?.mixer_total_revs ?? null;
+  const myRpm = myTruckRow?.mixer_avg_rpm ?? null;
+  const myRevsAge = mixerAge(myTruckRow?.mixer_revs_at);
+  const loadRunning = !!(active && LIVE_STATUSES.includes(active.status));
   // A continuous pour keeps its tickets on the loads, not the order. Show the
   // driver ONLY the load(s) they drove (matched by name) — not the whole pour —
   // otherwise Rodney sees every truck's ticket instead of just his.
@@ -9990,6 +10001,20 @@ function DriverApp({ driver, onLogout }) {
                   )}
                 </div>
               )}
+              {loadRunning && myRevs != null && (
+                <div className="w-full rounded-xl py-3 md:py-4 mb-3" style={{ background: NAVY, border: `1px solid ${mixerColor(myRevsAge)}73` }}>
+                  <div className="flex items-center justify-center gap-2.5">
+                    <RefreshCw size={22} color={mixerColor(myRevsAge)} />
+                    <span className="text-white/60 text-sm font-semibold uppercase tracking-wide">Drum revs</span>
+                    <span className="text-3xl font-bold leading-none" style={{ color: mixerColor(myRevsAge), fontFamily: C.cond }}>{Number(myRevs).toLocaleString()}</span>
+                  </div>
+                  {(myRpm != null || myRevsAge.stale) && (
+                    <div className="text-center mt-1.5 text-xs font-semibold" style={{ color: mixerColor(myRevsAge), fontFamily: C.body }}>
+                      {myRpm != null ? `${Number(myRpm).toFixed(1)} rpm` : ""}{myRevsAge.stale ? `${myRpm != null ? " · " : ""}${myRevsAge.dead ? "sensor down? " : "last "}${myRevsAge.label}` : ""}
+                    </div>
+                  )}
+                </div>
+              )}
               {orders.length === 0 ? (
               <div className="text-white/40 text-sm py-10 text-center">No deliveries assigned for today.</div>
             ) : (
@@ -10066,6 +10091,17 @@ function DriverApp({ driver, onLogout }) {
                         <Battery size={14} /> {Math.round(myBatt)}%
                       </span>
                     )}
+                  </div>
+                )}
+                {loadRunning && myRevs != null && (
+                  <div className="mt-2.5 rounded-lg px-3 py-2.5 flex items-center justify-between" style={{ background: mixerColor(myRevsAge) + "14", border: `1px solid ${mixerColor(myRevsAge)}66` }}>
+                    <span className="flex items-center gap-2 flex-wrap" style={{ color: mixerColor(myRevsAge) }}>
+                      <RefreshCw size={18} className="shrink-0" />
+                      <span className="text-xs md:text-sm font-semibold uppercase tracking-wide">Drum revs</span>
+                      <span className="text-2xl md:text-3xl font-bold leading-none" style={{ fontFamily: C.cond }}>{Number(myRevs).toLocaleString()}</span>
+                      {myRpm != null && <span className="text-xs font-semibold">· {Number(myRpm).toFixed(1)} rpm</span>}
+                      {myRevsAge.stale && <span className="text-xs font-semibold">{myRevsAge.dead ? "· sensor down? " : "· "}{myRevsAge.label}</span>}
+                    </span>
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-y-3 gap-x-3 mt-3.5 text-sm md:text-base">
