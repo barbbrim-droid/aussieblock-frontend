@@ -510,6 +510,12 @@ export function resetMixerTotal(truck, metric) {
 export function getWaterTankTemps() {
   return request('/api/mixer/water_temp')
 }
+// Water fill solenoid valve state per station: { station, valve_open, changed_at,
+// device_id, fw, received_at }. Reported by the ESP32 watching the float relay;
+// read-only, no auth.
+export function getWaterValves() {
+  return request('/api/mixer/water_valve')
+}
 // The individual fuel fills for one truck, newest first (staff only).
 export function getTruckFuel(label) {
   return request(`/trucks/${encodeURIComponent(label)}/fuel`)

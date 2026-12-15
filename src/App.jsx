@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, createContext, useContext, Fragment } from "react";
 import { Truck, MapPin, Clock, ChevronLeft, CheckCircle2, Circle, Plus, FileText, Bell, User, List, Building2, Send, CreditCard, ChevronRight, Phone, Download, LogOut, Loader2, RefreshCw, Inbox, Navigation, Activity, Package, KeyRound, Search, X, CalendarPlus, Trash2, CalendarDays, Sun, Cloud, CloudRain, CloudSnow, CloudLightning, CloudSun, CloudFog, Wind, Moon, CloudMoon, Droplets, Calculator, ClipboardList, Save, Printer, BookOpen, UploadCloud, AlertTriangle, Layers, Check, Camera, Pencil, MessageSquare, Power, ClipboardCheck, Menu, Thermometer, Battery, Scale, DollarSign, Trophy } from "lucide-react";
-import { login, pinLogin, getMe, getOrders, getOrder, getBilling, syncBilling, getInvoicePayLink, markInvoicePaid, unmarkInvoicePaid, placeSuggestions, getTrucks, setOrderStatus, assignTruck, assignDriver, getCustomers, setCustomerLogin, removeCustomerLogin, createOrder, deleteOrder, editOrder, requestOrder, addTruck, deleteTruck, getFuel, saveFuelPrices, getTruckFuel, addFuelFill, editFuelFill, deleteFuelFill, getMixerReadings, resetMixerTotal, getWaterTankTemps, getDrivers, addDriver, deleteDriver, getDriverOrders, saveDriverNotes, setDriverStatus, attachFuelMileage, logManualFuel, signOffOrder, signOffLoad, getSignatureDataUrl, getBatchTicketImages, getLoadBatchTicketImages, getSmsEnabled, textInvite, listStaff, createStaff, deleteStaff, staffTextInvite, setCustomerCod, setCustomerPrice, codFromAging, getOrderPaymentStatus, getPriceSheet, savePriceSheet, getOrderPricing, getOrdersPricingBulk, setOrderDelivery, setOrderPrice, setOrderFiber, getMixes, addLoad, updateLoad, removeLoad, uploadBatchTicket, openBatchTicket, deleteBatchTicket, uploadLoadBatchTicket, openLoadBatchTicket, deleteLoadBatchTicket, saveBatchData, setOrderArchived, getDocs, uploadDoc, openDoc, deleteDoc, getMaterials, updateMaterial, getReceipts, addReceipt, editReceipt, deleteReceipt, uploadReceiptPhoto, fetchReceiptPhotoUrl, deleteReceiptPhoto, getPOs, createPO, editPO, deletePO, getMessageThreads, getMessageThread, sendMessage, getDriverMessages, getDriverUnread, sendDriverMessage, sendMessagePhoto, sendDriverPhoto, fetchMessageImageUrl, logout, isLoggedIn, getPumpState, pumpControl, listPumpPins, createPumpPin, deletePumpPin, submitPlantChecklist, getPlantChecklists, getPlantChecklist, getEmployees, saveEmployee, deactivateEmployee, removeEmployee, timeclockPunch, getTimeEntries, addTimeEntry, editTimeEntry, deleteTimeEntry, getWeightTicketOptions, createWeightTicket, getWeightTickets, getMyWeightTickets, editWeightTicket, deleteWeightTicket, rereadWeightTicket, uploadWeightTicketPhoto, fetchWeightTicketPhotoUrl, deleteWeightTicketPhoto, openWeightTicketPdf, getProfit, openProfitReport, getFuelOdometer, setTruckOdometer, getIncentive, getGpsDevices, getIncentiveHistory, setIncentiveDay, downloadIncentiveCsv, recordIncentivePayout, undoIncentivePayout, addIncentiveExclusion, removeIncentiveExclusion, getDeliveryTerms } from "./api";
+import { login, pinLogin, getMe, getOrders, getOrder, getBilling, syncBilling, getInvoicePayLink, markInvoicePaid, unmarkInvoicePaid, placeSuggestions, getTrucks, setOrderStatus, assignTruck, assignDriver, getCustomers, setCustomerLogin, removeCustomerLogin, createOrder, deleteOrder, editOrder, requestOrder, addTruck, deleteTruck, getFuel, saveFuelPrices, getTruckFuel, addFuelFill, editFuelFill, deleteFuelFill, getMixerReadings, resetMixerTotal, getWaterTankTemps, getWaterValves, getDrivers, addDriver, deleteDriver, getDriverOrders, saveDriverNotes, setDriverStatus, attachFuelMileage, logManualFuel, signOffOrder, signOffLoad, getSignatureDataUrl, getBatchTicketImages, getLoadBatchTicketImages, getSmsEnabled, textInvite, listStaff, createStaff, deleteStaff, staffTextInvite, setCustomerCod, setCustomerPrice, codFromAging, getOrderPaymentStatus, getPriceSheet, savePriceSheet, getOrderPricing, getOrdersPricingBulk, setOrderDelivery, setOrderPrice, setOrderFiber, getMixes, addLoad, updateLoad, removeLoad, uploadBatchTicket, openBatchTicket, deleteBatchTicket, uploadLoadBatchTicket, openLoadBatchTicket, deleteLoadBatchTicket, saveBatchData, setOrderArchived, getDocs, uploadDoc, openDoc, deleteDoc, getMaterials, updateMaterial, getReceipts, addReceipt, editReceipt, deleteReceipt, uploadReceiptPhoto, fetchReceiptPhotoUrl, deleteReceiptPhoto, getPOs, createPO, editPO, deletePO, getMessageThreads, getMessageThread, sendMessage, getDriverMessages, getDriverUnread, sendDriverMessage, sendMessagePhoto, sendDriverPhoto, fetchMessageImageUrl, logout, isLoggedIn, getPumpState, pumpControl, listPumpPins, createPumpPin, deletePumpPin, submitPlantChecklist, getPlantChecklists, getPlantChecklist, getEmployees, saveEmployee, deactivateEmployee, removeEmployee, timeclockPunch, getTimeEntries, addTimeEntry, editTimeEntry, deleteTimeEntry, getWeightTicketOptions, createWeightTicket, getWeightTickets, getMyWeightTickets, editWeightTicket, deleteWeightTicket, rereadWeightTicket, uploadWeightTicketPhoto, fetchWeightTicketPhotoUrl, deleteWeightTicketPhoto, openWeightTicketPdf, getProfit, openProfitReport, getFuelOdometer, setTruckOdometer, getIncentive, getGpsDevices, getIncentiveHistory, setIncentiveDay, downloadIncentiveCsv, recordIncentivePayout, undoIncentivePayout, addIncentiveExclusion, removeIncentiveExclusion, getDeliveryTerms } from "./api";
 
 // True when the logged-in office user may see financials & account info (full
 // staff). False for "worker" logins (concrete crew / TxDOT engineers). Provided
@@ -140,7 +140,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Dec08-v109";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Dec15-v110";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -1700,6 +1700,10 @@ function mixerAge(at) {
 }
 // Grey "this reading is old", red "the probe looks down", else the usual orange.
 const mixerColor = (age) => (age.dead ? "#ef5350" : age.stale ? "#9aa7b5" : "#ff9d4d");
+// Water fill valve: OPEN (solenoid energized, filling) = blue, CLOSED = green;
+// grey/red when the reporting ESP32 has gone quiet (same thresholds as the mixer).
+const valveText = (v) => (v.valve_open ? "OPEN" : "CLOSED");
+const valveColor = (v) => { const a = mixerAge(v.received_at); return a.dead ? "#ef5350" : a.stale ? "#9aa7b5" : v.valve_open ? "#4da3ff" : "#4caf50"; };
 
 // Dark Google Maps style so the real map matches the dispatch UI.
 const MAP_DARK_STYLE = [
@@ -8082,6 +8086,7 @@ function DispatchApp({ email, role, onLogout }) {
   const [trucks, setTrucks] = useState([]);
   const [drivers, setDrivers] = useState([]);   // assignable driver names (from driver logins)
   const [waterTemps, setWaterTemps] = useState([]);   // live batch-water-tank temp(s) for the header readout
+  const [waterValves, setWaterValves] = useState([]); // water fill solenoid valve OPEN/CLOSED per station
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [showNew, setShowNew] = useState(false);   // "New order" modal
@@ -8202,11 +8207,12 @@ function DispatchApp({ email, role, onLogout }) {
   // outage). Any success clears it and resets the streak.
   const refresh = async () => {
     try {
-      const [os, ts, ds, wt] = await Promise.all([getOrders(), getTrucks(), getDrivers().catch(() => []), getWaterTankTemps().catch(() => [])]);
+      const [os, ts, ds, wt, wv] = await Promise.all([getOrders(), getTrucks(), getDrivers().catch(() => []), getWaterTankTemps().catch(() => []), getWaterValves().catch(() => [])]);
       setOrders(os);
       setTrucks(ts);
       setDrivers(ds || []);
       setWaterTemps(Array.isArray(wt) ? wt : []);
+      setWaterValves(Array.isArray(wv) ? wv : []);
       failStreak.current = 0;
       loadedOnce.current = true;
       setErr("");
@@ -8576,6 +8582,9 @@ function DispatchApp({ email, role, onLogout }) {
                   <span key={w.station} className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${ORANGE}55`, fontFamily: C.body }} title={`${w.station} temp${age.label ? ` · ${age.label}` : ""}`}><Droplets size={17} color={ORANGE} /><span className="text-white/55">{w.station}</span><span className="font-bold" style={{ color: mixerColor(age) }}>{fmtTempF(w.temp_f)}</span></span>
                 );
               })}
+              {waterValves.map((v) => (
+                <span key={"valve-" + v.station} className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${valveColor(v)}55`, fontFamily: C.body }} title={`${v.station}: ${v.valve_open ? "solenoid energized, filling" : "float satisfied, solenoid off"}${v.changed_at ? ` · since ${timeAgo(v.changed_at)}` : ""}`}><Droplets size={17} color={valveColor(v)} /><span className="text-white/55">{v.station}</span><span className="font-bold" style={{ color: valveColor(v) }}>{valveText(v)}</span></span>
+              ))}
               </div>
             </div>
             <div className="shrink-0 hidden md:flex"><WeatherBar /></div>
@@ -8614,7 +8623,8 @@ function DispatchApp({ email, role, onLogout }) {
           {/* Phone / tablet: the stats in one compact wrap-around row. */}
           <div className="lg:hidden shrink-0 flex flex-wrap gap-1.5">
             {[[CheckCircle2, GREEN, "Poured", fmtYards(bonusYards ?? completedTodayYards) + " CY", GREEN, GREEN + "1a", GREEN + "55"],
-              ...waterTemps.map((w) => [Droplets, ORANGE, w.station, fmtTempF(w.temp_f), mixerColor(mixerAge(w.received_at)), NAVY, `${ORANGE}55`])
+              ...waterTemps.map((w) => [Droplets, ORANGE, w.station, fmtTempF(w.temp_f), mixerColor(mixerAge(w.received_at)), NAVY, `${ORANGE}55`]),
+              ...waterValves.map((v) => [Droplets, valveColor(v), v.station, valveText(v), valveColor(v), NAVY, `${valveColor(v)}55`])
             ].map(([Icon, ic, label, value, vc, bg, bd]) => (
               <div key={label} className="flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 min-w-0" style={{ background: bg, border: `1px solid ${bd}`, fontFamily: C.body }}>
                 <Icon size={13} color={ic} className="shrink-0" />
