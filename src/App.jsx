@@ -7178,7 +7178,7 @@ function PriceSheetModal({ onClose }) {
         standby_free_hours: Number(sheet.standby_free_hours) || 0,
         mixes: (sheet.mixes || []).filter((m) => (m.mix || "").trim()).map((m) => ({ mix: m.mix.trim(), price: Number(m.price) || 0, haul: Number(m.haul) || 0 })),
         overrides: (sheet.overrides || []).filter((o) => (o.customer || "").trim()).map((o) => ({ customer: o.customer.trim(), mix: (o.mix || "").trim(), price: Number(o.price) || 0 })),
-        admixtures: (sheet.admixtures || []).filter((a) => (a.name || "").trim()).map((a) => ({ name: a.name.trim(), rate: Number(a.rate) || 0, per: a.per === "lb" ? "lb" : "yard" })),
+        admixtures: (sheet.admixtures || []).filter((a) => (a.name || "").trim()).map((a) => ({ name: a.name.trim(), rate: Number(a.rate) || 0, per: ["lb", "gallon"].includes(a.per) ? a.per : "yard" })),
         self_haul_customers: (sheet.self_haul_customers || []).filter((c) => (c || "").trim()).map((c) => c.trim()),
         standby_exempt_customers: (sheet.standby_exempt_customers || []).filter((c) => (c || "").trim()).map((c) => c.trim()),
         tax_exempt_customers: (sheet.tax_exempt_customers || []).filter((c) => (c || "").trim()).map((c) => c.trim()),
@@ -7260,11 +7260,12 @@ function PriceSheetModal({ onClose }) {
                 <select value={a.per} onChange={(e) => setRow("admixtures", i, "per", e.target.value)} className={inCls} style={inSt}>
                   <option value="yard">per yard</option>
                   <option value="lb">per lb</option>
+                  <option value="gallon">per gallon</option>
                 </select>
                 <button onClick={() => delRow("admixtures", i)} className="p-1.5 rounded-lg active:scale-90" style={{ background: "rgba(239,83,80,0.12)" }}><Trash2 size={13} color="#ff8a85" /></button>
               </div>
             ))}
-            <div className="text-white/35 text-[11px] mt-1">Charged when the admixture is on the order. "Per lb" uses the fiber lbs/yd from the order. Name it to match how it reads on the dornerBatch protocol.</div>
+            <div className="text-white/35 text-[11px] mt-1">Charged when the admixture is on the order. "Per lb" uses the fiber lbs/yd from the order. "Per gallon" uses the amount batched on the ticket. Name it to match how it reads on the dornerBatch protocol.</div>
 
             {/* self-haul / pickup customers */}
             <div className="flex items-center justify-between mb-2 mt-4">
