@@ -307,6 +307,57 @@ function CompletedRow({ o, onArchived }) {
   );
 }
 
+// Running volume on a continuous pour — the yards sent so far (every load batched,
+// the same figure the batch ticket prints top-right), against what was ordered.
+// `compact` is the one-line version for an order card.
+function pourVolume(o) {
+  const loads = o.loads || [];
+  const num = (v) => { const m = String(v ?? "").replace(/,/g, "").match(/\d*\.?\d+/); return m ? Number(m[0]) : 0; };
+  const sum = (f) => loads.filter(f).reduce((a, l) => a + num(l.qty), 0);
+  const received = (l) => l.has_signature || ["onsite", "pouring", "returning", "complete"].includes(l.status);
+  return {
+    total: sum(() => true), ordered: num(o.qty), count: loads.length,
+    received: sum(received), onTheWay: sum((l) => !received(l) && l.status === "enroute"),
+    loading: sum((l) => !received(l) && l.status !== "enroute"),
+  };
+}
+function RunningVolume({ o, compact = false }) {
+  const v = pourVolume(o);
+  if (!v.count) return null;
+  const r = (n) => String(Math.round(n * 100) / 100);
+  const pct = v.ordered > 0 ? Math.min(100, (v.total / v.ordered) * 100) : 0;
+  const bar = (h) => (
+    <div className="w-full rounded-full overflow-hidden" style={{ height: h, background: "rgba(255,255,255,0.1)" }}>
+      <div style={{ width: `${pct}%`, height: "100%", background: ORANGE }} />
+    </div>
+  );
+  if (compact) {
+    return (
+      <div className="mt-1.5" style={{ width: 92 }}>
+        <div className="text-[11px] font-semibold text-white/70 text-right mb-0.5" style={{ fontFamily: C.body }}>{r(v.total)}{v.ordered ? ` / ${r(v.ordered)}` : ""} yd</div>
+        {bar(4)}
+      </div>
+    );
+  }
+  const parts = [v.received && `${r(v.received)} yd received`, v.onTheWay && `${r(v.onTheWay)} yd on the way`, v.loading && `${r(v.loading)} yd loading`].filter(Boolean);
+  return (
+    <div className="rounded-2xl p-4 mt-3" style={{ background: NAVY, border: `1px solid ${ORANGE}` }}>
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <div className="text-xs font-bold uppercase tracking-wide" style={{ color: ORANGE, fontFamily: C.body }}>Running volume</div>
+          <div className="text-white text-4xl font-bold leading-none mt-1" style={{ fontFamily: C.cond }}>{r(v.total)} <span className="text-xl">yd³</span></div>
+        </div>
+        <div className="text-right text-white/55 text-xs" style={{ fontFamily: C.body }}>
+          {v.ordered ? <div>of {r(v.ordered)} yd³ ordered</div> : null}
+          <div>{v.count} load{v.count === 1 ? "" : "s"}</div>
+        </div>
+      </div>
+      <div className="mt-3">{bar(8)}</div>
+      {parts.length > 0 && <div className="text-white/50 text-xs mt-2" style={{ fontFamily: C.body }}>{parts.join(" · ")}</div>}
+    </div>
+  );
+}
+
 function OrderCard({ o, onOpen, showCustomer, showPay = true }) {
   return (
     <button onClick={() => onOpen(o)} className="w-full text-left rounded-2xl p-4 mb-3 transition-transform active:scale-[0.98]" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.06)" }}>
@@ -333,6 +384,7 @@ function OrderCard({ o, onOpen, showCustomer, showPay = true }) {
         <div className="text-right shrink-0">
           <div style={{ color: ORANGE, fontFamily: C.cond }} className="text-2xl font-bold leading-none">{o.qty}</div>
           <div className="mt-2"><StatusPill status={o.status} /></div>
+          {o.is_pour && <RunningVolume o={o} compact />}
         </div>
       </div>
     </button>
@@ -492,11 +544,12 @@ function TrackScreen({ order, onBack, onChanged, canFinance = true }) {
       <h2 style={{ fontFamily: C.cond }} className="text-white text-2xl font-bold leading-tight mt-1">{order.project || order.site}</h2>
       {order.project && <p className="text-white/50 text-sm flex items-center gap-1"><MapPin size={13} /> {order.site}</p>}
       {order.is_pour ? (
-        <p className="text-white/50 text-sm">{order.mix} · Ordered {order.qty} · Delivered {fmtYards(live.yards_loaded || 0)} yd</p>
+        <p className="text-white/50 text-sm">{order.mix} · Ordered {order.qty} yd</p>
       ) : (
         <p className="text-white/50 text-sm">{order.mix} · {order.qty}</p>
       )}
       {orderExtras(order) && <p className="text-white/40 text-xs mt-0.5">{orderExtras(order)}</p>}
+      {order.is_pour && <RunningVolume o={{ ...order, ...live }} />}
 
       {canFinance && order.prepay_required && !order.prepaid && (
         <div className="rounded-2xl p-4 mt-3" style={{ background: "rgba(231,115,42,0.12)", border: `1px solid ${ORANGE}` }}>
@@ -565,7 +618,7 @@ function TrackScreen({ order, onBack, onChanged, canFinance = true }) {
           return (
           <div className="mt-3 rounded-2xl p-3" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.18)" }}>
             <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
-              <span className="text-white/55 text-xs font-semibold uppercase tracking-wide" style={{ fontFamily: C.body }}>Loads · {fmtYards(live.yards_loaded || 0)} of {order.qty} yd delivered</span>
+              <span className="text-white/55 text-xs font-semibold uppercase tracking-wide" style={{ fontFamily: C.body }}>Loads · {fmtYards(live.yards_loaded || 0)} of {order.qty} yd</span>
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: GREEN + "22", color: GREEN, fontFamily: C.body }}>{receivedCount} of {loads.length} received</span>
             </div>
             <div className="flex flex-col gap-2">
