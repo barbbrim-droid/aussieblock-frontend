@@ -871,6 +871,18 @@ export function getPlantChecklist(id) {
   return request(`/plant-checklist/${id}`)
 }
 
+// ── Plant water heater / chiller ─────────────────────────────────────────────
+export function getHeaterStatus() {
+  return request('/api/heater/status')
+}
+export function setHeater(command) {   // { mode: 'off'|'heat'|'cool', heat_target_f?, cool_target_f? }
+  return request('/api/heater/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(command),
+  })
+}
+
 // ── Yard pump relay ───────────────────────────────────────────────────────────
 export function getPumpState(deviceId) {
   return request(`/pump_state?device_id=${encodeURIComponent(deviceId)}`)
