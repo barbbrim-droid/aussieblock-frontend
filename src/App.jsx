@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, createContext, useContext, Fragment } from "react";
 import { Truck, MapPin, Clock, ChevronLeft, CheckCircle2, Circle, Plus, FileText, Bell, User, List, Building2, Send, CreditCard, ChevronRight, Phone, Download, LogOut, Loader2, RefreshCw, Inbox, Navigation, Activity, Package, KeyRound, Search, X, CalendarPlus, Trash2, CalendarDays, Sun, Cloud, CloudRain, CloudSnow, CloudLightning, CloudSun, CloudFog, Wind, Moon, CloudMoon, Droplets, Calculator, ClipboardList, Save, Printer, BookOpen, UploadCloud, AlertTriangle, Layers, Check, Camera, Pencil, MessageSquare, Power, ClipboardCheck, Menu, Thermometer, Battery, Scale, DollarSign, Trophy } from "lucide-react";
-import { login, pinLogin, getMe, getOrders, getOrder, getBilling, syncBilling, getInvoicePayLink, markInvoicePaid, unmarkInvoicePaid, placeSuggestions, getTrucks, setOrderStatus, assignTruck, assignDriver, getCustomers, setCustomerLogin, removeCustomerLogin, createOrder, deleteOrder, editOrder, requestOrder, addTruck, deleteTruck, getFuel, saveFuelPrices, getTruckFuel, addFuelFill, editFuelFill, deleteFuelFill, getMixerReadings, resetMixerTotal, getWaterTankTemps, getWaterValves, getHeaterStatus, setHeater, getDrivers, addDriver, deleteDriver, getDriverOrders, saveDriverNotes, setDriverStatus, attachFuelMileage, logManualFuel, signOffOrder, signOffLoad, getSignatureDataUrl, getBatchTicketImages, getLoadBatchTicketImages, getSmsEnabled, textInvite, listStaff, createStaff, deleteStaff, staffTextInvite, setCustomerCod, setCustomerPrice, codFromAging, getOrderPaymentStatus, getPriceSheet, savePriceSheet, getOrderPricing, getOrdersPricingBulk, setOrderDelivery, setOrderPrice, setOrderFiber, getMixes, addLoad, updateLoad, removeLoad, uploadBatchTicket, openBatchTicket, deleteBatchTicket, uploadLoadBatchTicket, openLoadBatchTicket, deleteLoadBatchTicket, saveBatchData, setOrderArchived, getDocs, uploadDoc, openDoc, deleteDoc, getMaterials, updateMaterial, getReceipts, addReceipt, editReceipt, deleteReceipt, uploadReceiptPhoto, fetchReceiptPhotoUrl, deleteReceiptPhoto, getPOs, createPO, editPO, deletePO, getMessageThreads, getMessageThread, sendMessage, getDriverMessages, getDriverUnread, sendDriverMessage, sendMessagePhoto, sendDriverPhoto, fetchMessageImageUrl, logout, isLoggedIn, getPumpState, pumpControl, listPumpPins, createPumpPin, deletePumpPin, submitPlantChecklist, getPlantChecklists, getPlantChecklist, getEmployees, saveEmployee, deactivateEmployee, removeEmployee, timeclockPunch, getTimeEntries, addTimeEntry, editTimeEntry, deleteTimeEntry, getWeightTicketOptions, createWeightTicket, getWeightTickets, getMyWeightTickets, editWeightTicket, deleteWeightTicket, rereadWeightTicket, uploadWeightTicketPhoto, fetchWeightTicketPhotoUrl, deleteWeightTicketPhoto, openWeightTicketPdf, getProfit, openProfitReport, getFuelOdometer, setTruckOdometer, getIncentive, getGpsDevices, getIncentiveHistory, setIncentiveDay, downloadIncentiveCsv, recordIncentivePayout, undoIncentivePayout, addIncentiveExclusion, removeIncentiveExclusion, getDeliveryTerms } from "./api";
+import { login, pinLogin, getMe, getOrders, getOrder, getBilling, syncBilling, getInvoicePayLink, markInvoicePaid, unmarkInvoicePaid, placeSuggestions, getTrucks, setOrderStatus, assignTruck, assignDriver, getCustomers, setCustomerLogin, removeCustomerLogin, createOrder, deleteOrder, editOrder, requestOrder, addTruck, deleteTruck, getFuel, saveFuelPrices, getTruckFuel, addFuelFill, editFuelFill, deleteFuelFill, getMixerReadings, resetMixerTotal, getWaterTankTemps, getWaterValves, getHeaterStatus, setHeater, getPlantWater, setPlantWater, getDrivers, addDriver, deleteDriver, getDriverOrders, saveDriverNotes, setDriverStatus, attachFuelMileage, logManualFuel, signOffOrder, signOffLoad, getSignatureDataUrl, getBatchTicketImages, getLoadBatchTicketImages, getSmsEnabled, textInvite, listStaff, createStaff, deleteStaff, staffTextInvite, setCustomerCod, setCustomerPrice, codFromAging, getOrderPaymentStatus, getPriceSheet, savePriceSheet, getOrderPricing, getOrdersPricingBulk, setOrderDelivery, setOrderPrice, setOrderFiber, getMixes, addLoad, updateLoad, removeLoad, uploadBatchTicket, openBatchTicket, deleteBatchTicket, uploadLoadBatchTicket, openLoadBatchTicket, deleteLoadBatchTicket, saveBatchData, setOrderArchived, getDocs, uploadDoc, openDoc, deleteDoc, getMaterials, updateMaterial, getReceipts, addReceipt, editReceipt, deleteReceipt, uploadReceiptPhoto, fetchReceiptPhotoUrl, deleteReceiptPhoto, getPOs, createPO, editPO, deletePO, getMessageThreads, getMessageThread, sendMessage, getDriverMessages, getDriverUnread, sendDriverMessage, sendMessagePhoto, sendDriverPhoto, fetchMessageImageUrl, logout, isLoggedIn, getPumpState, pumpControl, listPumpPins, createPumpPin, deletePumpPin, submitPlantChecklist, getPlantChecklists, getPlantChecklist, getEmployees, saveEmployee, deactivateEmployee, removeEmployee, timeclockPunch, getTimeEntries, addTimeEntry, editTimeEntry, deleteTimeEntry, getWeightTicketOptions, createWeightTicket, getWeightTickets, getMyWeightTickets, editWeightTicket, deleteWeightTicket, rereadWeightTicket, uploadWeightTicketPhoto, fetchWeightTicketPhotoUrl, deleteWeightTicketPhoto, openWeightTicketPdf, getProfit, openProfitReport, getFuelOdometer, setTruckOdometer, getIncentive, getGpsDevices, getIncentiveHistory, setIncentiveDay, downloadIncentiveCsv, recordIncentivePayout, undoIncentivePayout, addIncentiveExclusion, removeIncentiveExclusion, getDeliveryTerms } from "./api";
 
 // True when the logged-in office user may see financials & account info (full
 // staff). False for "worker" logins (concrete crew / TxDOT engineers). Provided
@@ -3934,6 +3934,92 @@ function HeaterModal({ initial, onClose, onChange }) {
             {busy && <Loader2 size={16} className="animate-spin" />} {dirty ? (mode === "off" ? "Turn off" : `Set ${mode} to ${target}°F`) : "No changes"}
           </button>
           <p className="text-white/45 text-xs mt-3">The compressor rests 5 minutes between runs, so it may not start right away.{st.changed_by ? ` Last changed by ${st.changed_by}${st.changed_at ? ` ${timeAgo(st.changed_at)}` : ""}.` : ""}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Header chip for the circulating pump.
+const pumpText = (w) => (!w.board_online ? "OFFLINE" : w.actual.pump ? "ON" : "OFF");
+const pumpColor = (w) => (!w.board_online ? "#ef5350" : w.actual.pump ? "#4caf50" : "#9aa7b5");
+
+// Staff modal: circulating pump, tank valves and the fill-valve lockout. Each row
+// shows what the relay board reports, not just what was asked for.
+const WATER_EVENT = {
+  pump: ["Pump", "turned on", "turned off"],
+  ag_suction: ["Above-ground suction", "opened", "closed"],
+  bg_return: ["Below-ground return", "opened", "closed"],
+  fill_lock: ["Fill valve", "locked closed", "set back to float"],
+};
+function PlantWaterModal({ initial, valves, onClose, onChange }) {
+  const [st, setSt] = useState(initial);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => getPlantWater().then((s) => { if (alive) setSt(s); }).catch((e) => { if (alive) setErr(e.message); });
+    load();
+    const t = setInterval(load, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
+  const send = async (key, on) => {
+    if (key === "pump" && on && !window.confirm("Start the circulating pump?\n\nMake sure nobody is working on it.")) return;
+    setBusy(key); setErr("");
+    try { const s = await setPlantWater({ [key]: on }); setSt(s); onChange(s); }
+    catch (e) { setErr(e.message); }
+    finally { setBusy(""); }
+  };
+
+  const GRN = "#4caf50", GRY = "#9aa7b5", BLU = "#4da3ff", RED = "#ef5350";
+  const fill = valves[0];
+  const fillSeen = fill && !mixerAge(fill.received_at).dead;
+  const row = (key, title, sub, onLabel, offLabel, onColor) => {
+    const want = st.want[key], act = st.actual[key];
+    const waiting = st.board_online && want !== act;
+    return (
+      <div key={key} className="rounded-xl p-3 mb-2" style={{ background: NAVY }}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>{title}</div>
+            <div className="text-white/50 text-xs mt-0.5">{sub}</div>
+          </div>
+          <div className="text-sm font-bold shrink-0" style={{ color: !st.board_online ? RED : waiting ? "#f5b74e" : act ? onColor : GRY }}>{!st.board_online ? "Offline" : waiting ? "Waiting…" : act ? onLabel[1] : offLabel[1]}</div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          {[[false, offLabel[0], GRY], [true, onLabel[0], onColor]].map(([v, label, color]) => (
+            <button key={label} onClick={() => send(key, v)} disabled={!!busy || want === v} aria-pressed={want === v} className="rounded-lg py-2.5 text-sm font-bold active:scale-95 transition-transform" style={{ background: want === v ? color : NAVY_DEEP, color: want === v ? NAVY_DEEP : "#fff", border: `1px solid ${want === v ? color : "rgba(255,255,255,0.15)"}`, fontFamily: C.cond }}>{label}</button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl overflow-hidden max-h-[92vh] flex flex-col" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.1)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3.5" style={{ background: ORANGE }}>
+          <div className="flex items-center gap-2"><Power size={18} color={NAVY_DEEP} /><span style={{ color: NAVY_DEEP, fontFamily: C.cond }} className="text-lg font-bold">Pump and valves</span></div>
+          <button onClick={onClose} title="Close" className="p-1 rounded-full active:scale-90" style={{ background: NAVY_DEEP }}><X size={16} color={ORANGE} /></button>
+        </div>
+        <div className="p-4 overflow-y-auto" style={{ fontFamily: C.body }}>
+          {!st.board_online && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{st.received_at ? `Relay board offline, last heard ${timeAgo(st.received_at)}. Changes are saved and apply when it reconnects.` : "No relay board has connected yet. These controls won't move anything until one does."}</div>}
+          {st.board_online && st.note && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>Board: {st.note}</div>}
+          {err && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{err}</div>}
+          {row("pump", "Circulating pump", st.board_online && st.actual.pump ? `Pulling from ${st.actual.ag_suction ? "above-ground" : "below-ground"} tank${st.pump_changed_at ? `, started ${timeAgo(st.pump_changed_at)}` : ""}` : "2 HP, 230 V", ["Turn on", "Running"], ["Turn off", "Stopped"], GRN)}
+          {row("ag_suction", "Above-ground tank suction", "Normally closed. When closed, the pump pulls from below ground", ["Open", "Open"], ["Close", "Closed"], BLU)}
+          {row("bg_return", "Below-ground tank return", "Normally open. The pump won't run with it closed", ["Open", "Open"], ["Close", "Closed"], BLU)}
+          {row("fill_lock", "Fill valve", fillSeen ? `Float says ${fill.valve_open ? "filling" : "tank full"} right now` : "Runs off the float switch", ["Lock closed", "Locked closed"], ["Float controls it", "On float"], "#f5b74e")}
+          {st.events.length > 0 && (
+            <div className="mt-3">
+              <div className="text-white/50 text-xs mb-1">Recent changes</div>
+              {st.events.map((e, i) => { const [n, on, off] = WATER_EVENT[e.output] || [e.output, "on", "off"]; return (
+                <div key={i} className="flex justify-between gap-3 text-xs py-1" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}><span className="text-white/80">{n} {e.on ? on : off} <span className="text-white/45">by {e.by}</span></span><span className="text-white/45 shrink-0">{timeAgo(e.at)}</span></div>
+              ); })}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -8235,6 +8321,8 @@ function DispatchApp({ email, role, onLogout }) {
   const [showMixer, setShowMixer] = useState(false);     // "Mixer telemetry" modal
   const [heater, setHeaterState] = useState(null);       // plant water heater status; null until a board has checked in
   const [showHeater, setShowHeater] = useState(false);   // heater/chiller control modal
+  const [plantWater, setPlantWaterState] = useState(null);   // circulating pump + tank valves
+  const [showWater, setShowWater] = useState(false);
   const [showCal, setShowCal] = useState(false);   // "Delivery calendar" modal
   const [showPast, setShowPast] = useState(false);   // "Past orders" modal
   const [showCosts, setShowCosts] = useState(false);   // "Customer costs" tracking modal
@@ -8349,13 +8437,14 @@ function DispatchApp({ email, role, onLogout }) {
   // outage). Any success clears it and resets the streak.
   const refresh = async () => {
     try {
-      const [os, ts, ds, wt, wv, hs] = await Promise.all([getOrders(), getTrucks(), getDrivers().catch(() => []), getWaterTankTemps().catch(() => []), getWaterValves().catch(() => []), getHeaterStatus().catch(() => null)]);
+      const [os, ts, ds, wt, wv, hs, pw] = await Promise.all([getOrders(), getTrucks(), getDrivers().catch(() => []), getWaterTankTemps().catch(() => []), getWaterValves().catch(() => []), getHeaterStatus().catch(() => null), getPlantWater().catch(() => null)]);
       setOrders(os);
       setTrucks(ts);
       setDrivers(ds || []);
       setWaterTemps(Array.isArray(wt) ? wt : []);
       setWaterValves(Array.isArray(wv) ? wv : []);
       setHeaterState(hs && hs.received_at ? hs : null);
+      setPlantWaterState(pw);
       failStreak.current = 0;
       loadedOnce.current = true;
       setErr("");
@@ -8606,6 +8695,7 @@ function DispatchApp({ email, role, onLogout }) {
     canFinance && { key: "staff", label: "Logins", icon: User, onClick: () => setShowStaff(true) },
     canFinance && { key: "materials", label: "Materials", icon: Layers, onClick: () => setShowMaterials(true) },
     canFinance && { key: "aggregate", label: "Aggregate", icon: Scale, onClick: () => setShowAgg(true) },
+    plantWater && { key: "water", label: "Pump and valves", icon: Power, onClick: () => setShowWater(true) },
     { key: "plant", label: "Plant check", icon: ClipboardCheck, onClick: () => setShowPlant(true) },
     { key: "docs", label: "Knowledge", icon: BookOpen, onClick: () => setShowDocs(true) },
     { key: "cal", label: "Calendar", icon: CalendarDays, onClick: () => setShowCal(true) },
@@ -8661,6 +8751,7 @@ function DispatchApp({ email, role, onLogout }) {
       {showFuel && <FuelModal onClose={() => setShowFuel(false)} />}
       {showMixer && <MixerModal onClose={() => setShowMixer(false)} />}
       {showHeater && heater && <HeaterModal initial={heater} onChange={setHeaterState} onClose={() => setShowHeater(false)} />}
+      {showWater && plantWater && <PlantWaterModal initial={plantWater} valves={waterValves} onChange={setPlantWaterState} onClose={() => setShowWater(false)} />}
       {showNew && (
         <NewOrderModal
           trucks={trucks}
@@ -8729,6 +8820,9 @@ function DispatchApp({ email, role, onLogout }) {
               {waterValves.map((v) => (
                 <span key={"valve-" + v.station} className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${valveColor(v)}55`, fontFamily: C.body }} title={`${v.station}: ${v.valve_open ? "solenoid energized, filling" : "float satisfied, solenoid off"}${v.changed_at ? ` · since ${timeAgo(v.changed_at)}` : ""}`}><Droplets size={17} color={valveColor(v)} /><span className="text-white/55">{v.station}</span><span className="font-bold" style={{ color: valveColor(v) }}>{valveText(v)}</span></span>
               ))}
+              {plantWater && plantWater.received_at && (
+                <button onClick={() => setShowWater(true)} className="flex items-center gap-2 rounded-full px-4 py-2 text-base active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${pumpColor(plantWater)}`, fontFamily: C.body }} title="Pump and valves: tap to change"><Power size={17} color={pumpColor(plantWater)} /><span className="text-white/55">Pump</span><span className="font-bold" style={{ color: pumpColor(plantWater) }}>{pumpText(plantWater)}</span></button>
+              )}
               {heater && (
                 <button onClick={() => setShowHeater(true)} className="flex items-center gap-2 rounded-full px-4 py-2 text-base active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${heaterColor(heater)}`, fontFamily: C.body }} title="Water heater / chiller: tap to change"><Thermometer size={17} color={heaterColor(heater)} /><span className="text-white/55">Heater</span><span className="font-bold" style={{ color: heaterColor(heater) }}>{heaterText(heater)}</span></button>
               )}
@@ -8779,6 +8873,13 @@ function DispatchApp({ email, role, onLogout }) {
                 <span className="text-xs font-bold whitespace-nowrap" style={{ color: vc }}>{value}</span>
               </div>
             ))}
+            {plantWater && plantWater.received_at && (
+              <button onClick={() => setShowWater(true)} className="flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 min-w-0 active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${pumpColor(plantWater)}`, fontFamily: C.body }}>
+                <Power size={13} color={pumpColor(plantWater)} className="shrink-0" />
+                <span className="text-white/55 text-[10px]">Pump</span>
+                <span className="text-xs font-bold whitespace-nowrap" style={{ color: pumpColor(plantWater) }}>{pumpText(plantWater)}</span>
+              </button>
+            )}
             {heater && (
               <button onClick={() => setShowHeater(true)} className="flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 min-w-0 active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${heaterColor(heater)}`, fontFamily: C.body }}>
                 <Thermometer size={13} color={heaterColor(heater)} className="shrink-0" />

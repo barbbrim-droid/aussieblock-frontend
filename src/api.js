@@ -883,6 +883,18 @@ export function setHeater(command) {   // { mode: 'off'|'heat'|'cool', heat_targ
   })
 }
 
+// ── Plant water: circulating pump + tank valves ──────────────────────────────
+export function getPlantWater() {
+  return request('/api/plant_water/status')
+}
+export function setPlantWater(change) {   // any of { pump, ag_suction, bg_return, fill_lock }
+  return request('/api/plant_water/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(change),
+  })
+}
+
 // ── Yard pump relay ───────────────────────────────────────────────────────────
 export function getPumpState(deviceId) {
   return request(`/pump_state?device_id=${encodeURIComponent(deviceId)}`)
