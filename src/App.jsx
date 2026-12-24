@@ -3989,7 +3989,7 @@ function PumpValvePanel({ initial, valves, onChange }) {
           {err && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{err}</div>}
           {row("pump", "Circulating pump", st.board_online && st.actual.pump ? `Pulling from ${st.actual.ag_suction ? "above-ground" : "below-ground"} tank${st.pump_changed_at ? `, started ${timeAgo(st.pump_changed_at)}` : ""}` : "2 HP, 230 V", ["Turn on", "Running"], ["Turn off", "Stopped"], GRN)}
           {row("ag_suction", "Above-ground tank suction", "Normally closed. When closed, the pump pulls from below ground", ["Open", "Open"], ["Close", "Closed"], AMB, GRN)}
-          {row("bg_return", "Below-ground tank return", "Normally open. The pump won't run with it closed", ["Open", "Open"], ["Close", "Closed"], GRN, AMB)}
+          {row("bg_return", "Below-ground tank return", "Normally open. To close it with the pump running, open the above-ground suction first", ["Open", "Open"], ["Close", "Closed"], GRN, AMB)}
           {row("fill_lock", "Fill valve", fillSeen ? `Float says ${fill.valve_open ? "filling" : "tank full"} right now` : "Runs off the float switch", ["Lock closed", "Locked closed"], ["Float controls it", "On float"], AMB, GRN)}
           {st.events.length > 0 && (
             <div className="mt-3">
