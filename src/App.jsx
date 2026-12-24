@@ -1755,8 +1755,6 @@ function mixerAge(at) {
 const mixerColor = (age) => (age.dead ? "#ef5350" : age.stale ? "#9aa7b5" : "#ff9d4d");
 // Water fill valve: OPEN (solenoid energized, filling) = blue, CLOSED = green;
 // grey/red when the reporting ESP32 has gone quiet (same thresholds as the mixer).
-const valveText = (v) => (v.valve_open ? "OPEN" : "CLOSED");
-const valveColor = (v) => { const a = mixerAge(v.received_at); return a.dead ? "#ef5350" : a.stale ? "#9aa7b5" : v.valve_open ? "#4da3ff" : "#4caf50"; };
 
 // Dark Google Maps style so the real map matches the dispatch UI.
 const MAP_DARK_STYLE = [
@@ -3855,13 +3853,12 @@ function FuelModal({ onClose }) {
 }
 
 // Header chip text/color for the plant water heater.
-const heaterText = (h) => (!h.board_online ? "OFFLINE" : h.mode === "off" ? "OFF" : `${h.mode === "heat" ? "HEAT" : "COOL"} ${Math.round(h.mode === "heat" ? h.heat_target_f : h.cool_target_f)}°F`);
 const heaterColor = (h) => (!h.board_online ? "#ef5350" : h.mode === "heat" ? "#ff9d4d" : h.mode === "cool" ? "#4da3ff" : "#9aa7b5");
 
-// Staff modal: water heater/chiller control. Off / Heat / Cool plus a target for
+// Panel: water heater/chiller control. Off / Heat / Cool plus a target for
 // each. The ESP32 at the unit picks changes up within about 10 seconds.
 const HEATER_LIMITS = { heat: [60, 104], cool: [45, 90] };
-function HeaterModal({ initial, onClose, onChange }) {
+function HeaterPanel({ initial, onChange }) {
   const [st, setSt] = useState(initial);
   const [mode, setMode] = useState(initial.mode);
   const [heat, setHeat] = useState(Math.round(initial.heat_target_f));
@@ -3896,25 +3893,16 @@ function HeaterModal({ initial, onClose, onChange }) {
   const stepBtn = { background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)", color: "#fff", fontFamily: C.cond };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={onClose}>
-      <div className="w-full max-w-sm rounded-2xl overflow-hidden max-h-[92vh] flex flex-col" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.1)" }} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3.5" style={{ background: ORANGE }}>
-          <div className="flex items-center gap-2"><Thermometer size={18} color={NAVY_DEEP} /><span style={{ color: NAVY_DEEP, fontFamily: C.cond }} className="text-lg font-bold">Water heater / chiller</span></div>
-          <button onClick={onClose} title="Close" className="p-1 rounded-full active:scale-90" style={{ background: NAVY_DEEP }}><X size={16} color={ORANGE} /></button>
-        </div>
-        <div className="p-5 overflow-y-auto" style={{ fontFamily: C.body }}>
-          <div className="rounded-xl p-3 flex items-center justify-between gap-3" style={{ background: NAVY }}>
-            <div className="min-w-0">
-              <div className="text-white/50 text-xs">Tank water</div>
-              <div className="text-sm font-semibold mt-0.5" style={{ color: st.board_online && st.heater_online ? color[st.commanded] : "#ff8a85" }}>{doing}</div>
-            </div>
-            <div className="text-3xl font-bold text-white shrink-0" style={{ fontFamily: C.cond }}>{st.water_f == null ? "—" : `${Number(st.water_f).toFixed(1)}°F`}</div>
+    <div className="rounded-xl p-3 mb-2" style={{ background: NAVY }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>Heater / chiller</div>
+            <div className="text-sm font-bold text-right" style={{ color: st.board_online && st.heater_online ? color[st.commanded] : "#ff8a85" }}>{doing}</div>
           </div>
           {tempOld && <div className="rounded-lg px-3 py-2 text-xs mt-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>No fresh tank temperature, so the heater and chiller stay off until it comes back.</div>}
 
-          <div className="grid grid-cols-3 gap-2 mt-4">
+          <div className="grid grid-cols-3 gap-2 mt-3">
             {["off", "heat", "cool"].map((m) => (
-              <button key={m} onClick={() => setMode(m)} disabled={busy} className="rounded-xl py-3 text-base font-bold capitalize active:scale-95 transition-transform" style={{ background: mode === m ? color[m] : NAVY, color: mode === m ? NAVY_DEEP : "#fff", border: `1px solid ${mode === m ? color[m] : "rgba(255,255,255,0.12)"}`, fontFamily: C.cond }}>{m}</button>
+              <button key={m} onClick={() => setMode(m)} disabled={busy} className="rounded-xl py-3 text-base font-bold capitalize active:scale-95 transition-transform" style={{ background: mode === m ? color[m] : NAVY_DEEP, color: mode === m ? NAVY_DEEP : "#fff", border: `1px solid ${mode === m ? color[m] : "rgba(255,255,255,0.12)"}`, fontFamily: C.cond }}>{m}</button>
             ))}
           </div>
 
@@ -3934,17 +3922,14 @@ function HeaterModal({ initial, onClose, onChange }) {
             {busy && <Loader2 size={16} className="animate-spin" />} {dirty ? (mode === "off" ? "Turn off" : `Set ${mode} to ${target}°F`) : "No changes"}
           </button>
           <p className="text-white/45 text-xs mt-3">The compressor rests 5 minutes between runs, so it may not start right away.{st.changed_by ? ` Last changed by ${st.changed_by}${st.changed_at ? ` ${timeAgo(st.changed_at)}` : ""}.` : ""}</p>
-        </div>
-      </div>
     </div>
   );
 }
 
 // Header chip for the circulating pump.
-const pumpText = (w) => (!w.board_online ? "OFFLINE" : w.actual.pump ? "ON" : "OFF");
 const pumpColor = (w) => (!w.board_online ? "#ef5350" : w.actual.pump ? "#4caf50" : "#9aa7b5");
 
-// Staff modal: circulating pump, tank valves and the fill-valve lockout. Each row
+// Panel: circulating pump, tank valves and the fill-valve lockout. Each row
 // shows what the relay board reports, not just what was asked for.
 const WATER_EVENT = {
   pump: ["Pump", "turned on", "turned off"],
@@ -3952,7 +3937,7 @@ const WATER_EVENT = {
   bg_return: ["Below-ground return", "opened", "closed"],
   fill_lock: ["Fill valve", "locked closed", "set back to float"],
 };
-function PlantWaterModal({ initial, valves, onClose, onChange }) {
+function PumpValvePanel({ initial, valves, onChange }) {
   const [st, setSt] = useState(initial);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -3973,10 +3958,10 @@ function PlantWaterModal({ initial, valves, onClose, onChange }) {
     finally { setBusy(""); }
   };
 
-  const GRN = "#4caf50", GRY = "#9aa7b5", BLU = "#4da3ff", RED = "#ef5350";
+  const GRN = "#4caf50", GRY = "#9aa7b5", AMB = "#f5b74e", RED = "#ef5350";   // valves: green = normal position, amber = not
   const fill = valves[0];
   const fillSeen = fill && !mixerAge(fill.received_at).dead;
-  const row = (key, title, sub, onLabel, offLabel, onColor) => {
+  const row = (key, title, sub, onLabel, offLabel, onColor, offColor = GRY) => {
     const want = st.want[key], act = st.actual[key];
     const waiting = st.board_online && want !== act;
     return (
@@ -3986,10 +3971,10 @@ function PlantWaterModal({ initial, valves, onClose, onChange }) {
             <div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>{title}</div>
             <div className="text-white/50 text-xs mt-0.5">{sub}</div>
           </div>
-          <div className="text-sm font-bold shrink-0" style={{ color: !st.board_online ? RED : waiting ? "#f5b74e" : act ? onColor : GRY }}>{!st.board_online ? "Offline" : waiting ? "Waiting…" : act ? onLabel[1] : offLabel[1]}</div>
+          <div className="text-sm font-bold shrink-0" style={{ color: !st.board_online ? RED : waiting ? "#f5b74e" : act ? onColor : offColor }}>{!st.board_online ? "Offline" : waiting ? "Waiting…" : act ? onLabel[1] : offLabel[1]}</div>
         </div>
         <div className="grid grid-cols-2 gap-2 mt-3">
-          {[[false, offLabel[0], GRY], [true, onLabel[0], onColor]].map(([v, label, color]) => (
+          {[[false, offLabel[0], offColor], [true, onLabel[0], onColor]].map(([v, label, color]) => (
             <button key={label} onClick={() => send(key, v)} disabled={!!busy || want === v} aria-pressed={want === v} className="rounded-lg py-2.5 text-sm font-bold active:scale-95 transition-transform" style={{ background: want === v ? color : NAVY_DEEP, color: want === v ? NAVY_DEEP : "#fff", border: `1px solid ${want === v ? color : "rgba(255,255,255,0.15)"}`, fontFamily: C.cond }}>{label}</button>
           ))}
         </div>
@@ -3998,20 +3983,14 @@ function PlantWaterModal({ initial, valves, onClose, onChange }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={onClose}>
-      <div className="w-full max-w-md rounded-2xl overflow-hidden max-h-[92vh] flex flex-col" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.1)" }} onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3.5" style={{ background: ORANGE }}>
-          <div className="flex items-center gap-2"><Power size={18} color={NAVY_DEEP} /><span style={{ color: NAVY_DEEP, fontFamily: C.cond }} className="text-lg font-bold">Pump and valves</span></div>
-          <button onClick={onClose} title="Close" className="p-1 rounded-full active:scale-90" style={{ background: NAVY_DEEP }}><X size={16} color={ORANGE} /></button>
-        </div>
-        <div className="p-4 overflow-y-auto" style={{ fontFamily: C.body }}>
+    <div>
           {!st.board_online && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{st.received_at ? `Relay board offline, last heard ${timeAgo(st.received_at)}. Changes are saved and apply when it reconnects.` : "No relay board has connected yet. These controls won't move anything until one does."}</div>}
           {st.board_online && st.note && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>Board: {st.note}</div>}
           {err && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{err}</div>}
           {row("pump", "Circulating pump", st.board_online && st.actual.pump ? `Pulling from ${st.actual.ag_suction ? "above-ground" : "below-ground"} tank${st.pump_changed_at ? `, started ${timeAgo(st.pump_changed_at)}` : ""}` : "2 HP, 230 V", ["Turn on", "Running"], ["Turn off", "Stopped"], GRN)}
-          {row("ag_suction", "Above-ground tank suction", "Normally closed. When closed, the pump pulls from below ground", ["Open", "Open"], ["Close", "Closed"], BLU)}
-          {row("bg_return", "Below-ground tank return", "Normally open. The pump won't run with it closed", ["Open", "Open"], ["Close", "Closed"], BLU)}
-          {row("fill_lock", "Fill valve", fillSeen ? `Float says ${fill.valve_open ? "filling" : "tank full"} right now` : "Runs off the float switch", ["Lock closed", "Locked closed"], ["Float controls it", "On float"], "#f5b74e")}
+          {row("ag_suction", "Above-ground tank suction", "Normally closed. When closed, the pump pulls from below ground", ["Open", "Open"], ["Close", "Closed"], AMB, GRN)}
+          {row("bg_return", "Below-ground tank return", "Normally open. The pump won't run with it closed", ["Open", "Open"], ["Close", "Closed"], GRN, AMB)}
+          {row("fill_lock", "Fill valve", fillSeen ? `Float says ${fill.valve_open ? "filling" : "tank full"} right now` : "Runs off the float switch", ["Lock closed", "Locked closed"], ["Float controls it", "On float"], AMB, GRN)}
           {st.events.length > 0 && (
             <div className="mt-3">
               <div className="text-white/50 text-xs mb-1">Recent changes</div>
@@ -4020,6 +3999,43 @@ function PlantWaterModal({ initial, valves, onClose, onChange }) {
               ); })}
             </div>
           )}
+    </div>
+  );
+}
+
+// Everything about the plant's water behind one oval on the board: tank temps,
+// heater/chiller, circulating pump, valves and the float.
+const freshestTemp = (temps) => [...temps].sort((a, b) => String(b.received_at).localeCompare(String(a.received_at)))[0];
+// [label, color] parts for the oval. Red means a board or sensor has gone quiet.
+function waterSummary(heater, water) {
+  const parts = [];
+  if (water && water.received_at) parts.push([water.board_online ? `Pump ${water.actual.pump ? "on" : "off"}` : "Pump offline", pumpColor(water)]);
+  if (heater) parts.push([heater.board_online ? (heater.mode === "off" ? "Heater off" : `${heater.mode === "heat" ? "Heat" : "Cool"} to ${Math.round(heater.mode === "heat" ? heater.heat_target_f : heater.cool_target_f)}°`) : "Heater offline", heaterColor(heater)]);
+  return parts;
+}
+function WaterModal({ temps, valves, heater, water, onHeater, onWater, onClose }) {
+  const none = (title, text) => (
+    <div className="rounded-xl p-3 mb-2" style={{ background: NAVY }}><div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>{title}</div><div className="text-white/50 text-xs mt-0.5">{text}</div></div>
+  );
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={onClose}>
+      <div className="w-full max-w-md md:max-w-4xl rounded-2xl overflow-hidden max-h-[94vh] flex flex-col" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.1)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3.5 shrink-0" style={{ background: ORANGE }}>
+          <div className="flex items-center gap-2"><Droplets size={18} color={NAVY_DEEP} /><span style={{ color: NAVY_DEEP, fontFamily: C.cond }} className="text-lg font-bold">Plant water</span></div>
+          <button onClick={onClose} title="Close" className="p-1 rounded-full active:scale-90" style={{ background: NAVY_DEEP }}><X size={16} color={ORANGE} /></button>
+        </div>
+        <div className="p-3 sm:p-4 overflow-y-auto md:grid md:grid-cols-2 md:gap-4 md:items-start" style={{ fontFamily: C.body }}>
+          <div>
+            {temps.length === 0 && none("Water temperature", "No temperature sensor is reporting.")}
+            {temps.map((w) => { const age = mixerAge(w.received_at); return (
+              <div key={w.station} className="rounded-xl p-3 mb-2 flex items-center justify-between gap-3" style={{ background: NAVY }}>
+                <div className="min-w-0"><div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>{w.station}</div><div className="text-xs mt-0.5" style={{ color: age.dead || age.stale ? "#ff8a85" : "rgba(255,255,255,0.5)" }}>{age.dead || age.stale ? "Not reporting, last read " : "Read "}{timeAgo(w.received_at)}</div></div>
+                <div className="text-3xl font-bold shrink-0" style={{ color: mixerColor(age), fontFamily: C.cond }}>{w.temp_f == null ? "—" : `${Number(w.temp_f).toFixed(1)}°F`}</div>
+              </div>
+            ); })}
+            {heater ? <HeaterPanel initial={heater} onChange={onHeater} /> : none("Heater / chiller", "No heater board has connected yet.")}
+          </div>
+          <div>{water ? <PumpValvePanel initial={water} valves={valves} onChange={onWater} /> : none("Pump and valves", "Couldn't load the pump controls. They'll show up when the server answers.")}</div>
         </div>
       </div>
     </div>
@@ -8320,7 +8336,6 @@ function DispatchApp({ email, role, onLogout }) {
   const [showFuel, setShowFuel] = useState(false);       // "Fuel usage" modal
   const [showMixer, setShowMixer] = useState(false);     // "Mixer telemetry" modal
   const [heater, setHeaterState] = useState(null);       // plant water heater status; null until a board has checked in
-  const [showHeater, setShowHeater] = useState(false);   // heater/chiller control modal
   const [plantWater, setPlantWaterState] = useState(null);   // circulating pump + tank valves
   const [showWater, setShowWater] = useState(false);
   const [showCal, setShowCal] = useState(false);   // "Delivery calendar" modal
@@ -8521,6 +8536,7 @@ function DispatchApp({ email, role, onLogout }) {
   // Live water-tank temps for the header readout — one pill per station (Water Tank,
   // and a separate batch-water station later). Greyed/red via the same freshness
   // rules as the mixer probe if a node stops reporting.
+  const tankTemp = freshestTemp(waterTemps), waterParts = waterSummary(heater, plantWater);
   const fmtTempF = (v) => (v == null ? "—" : `${Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 })}°F`);
   // Customer-placed requests waiting for dispatch to confirm — the first thing the
   // phone "Now" view surfaces. They still live in Today/Upcoming by date.
@@ -8695,7 +8711,7 @@ function DispatchApp({ email, role, onLogout }) {
     canFinance && { key: "staff", label: "Logins", icon: User, onClick: () => setShowStaff(true) },
     canFinance && { key: "materials", label: "Materials", icon: Layers, onClick: () => setShowMaterials(true) },
     canFinance && { key: "aggregate", label: "Aggregate", icon: Scale, onClick: () => setShowAgg(true) },
-    plantWater && { key: "water", label: "Pump and valves", icon: Power, onClick: () => setShowWater(true) },
+    { key: "water", label: "Plant water", icon: Droplets, onClick: () => setShowWater(true) },
     { key: "plant", label: "Plant check", icon: ClipboardCheck, onClick: () => setShowPlant(true) },
     { key: "docs", label: "Knowledge", icon: BookOpen, onClick: () => setShowDocs(true) },
     { key: "cal", label: "Calendar", icon: CalendarDays, onClick: () => setShowCal(true) },
@@ -8750,8 +8766,7 @@ function DispatchApp({ email, role, onLogout }) {
       )}
       {showFuel && <FuelModal onClose={() => setShowFuel(false)} />}
       {showMixer && <MixerModal onClose={() => setShowMixer(false)} />}
-      {showHeater && heater && <HeaterModal initial={heater} onChange={setHeaterState} onClose={() => setShowHeater(false)} />}
-      {showWater && plantWater && <PlantWaterModal initial={plantWater} valves={waterValves} onChange={setPlantWaterState} onClose={() => setShowWater(false)} />}
+      {showWater && <WaterModal temps={waterTemps} valves={waterValves} heater={heater} water={plantWater} onHeater={setHeaterState} onWater={setPlantWaterState} onClose={() => setShowWater(false)} />}
       {showNew && (
         <NewOrderModal
           trucks={trucks}
@@ -8811,21 +8826,12 @@ function DispatchApp({ email, role, onLogout }) {
                   compact 3-up strip below instead, so they never wrap around the title. */}
               <div className="hidden lg:contents">
               <span className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: GREEN + "1a", border: `1px solid ${GREEN}55`, fontFamily: C.body }}><CheckCircle2 size={17} color={GREEN} /><span className="text-white/55">Poured today</span><span className="font-bold" style={{ color: GREEN }}>{fmtYards(bonusYards ?? completedTodayYards)} CY</span></span>
-              {waterTemps.map((w) => {
-                const age = mixerAge(w.received_at);
-                return (
-                  <span key={w.station} className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${ORANGE}55`, fontFamily: C.body }} title={`${w.station} temp${age.label ? ` · ${age.label}` : ""}`}><Droplets size={17} color={ORANGE} /><span className="text-white/55">{w.station}</span><span className="font-bold" style={{ color: mixerColor(age) }}>{fmtTempF(w.temp_f)}</span></span>
-                );
-              })}
-              {waterValves.map((v) => (
-                <span key={"valve-" + v.station} className="flex items-center gap-2 rounded-full px-4 py-2 text-base" style={{ background: NAVY, border: `1px solid ${valveColor(v)}55`, fontFamily: C.body }} title={`${v.station}: ${v.valve_open ? "solenoid energized, filling" : "float satisfied, solenoid off"}${v.changed_at ? ` · since ${timeAgo(v.changed_at)}` : ""}`}><Droplets size={17} color={valveColor(v)} /><span className="text-white/55">{v.station}</span><span className="font-bold" style={{ color: valveColor(v) }}>{valveText(v)}</span></span>
-              ))}
-              {plantWater && plantWater.received_at && (
-                <button onClick={() => setShowWater(true)} className="flex items-center gap-2 rounded-full px-4 py-2 text-base active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${pumpColor(plantWater)}`, fontFamily: C.body }} title="Pump and valves: tap to change"><Power size={17} color={pumpColor(plantWater)} /><span className="text-white/55">Pump</span><span className="font-bold" style={{ color: pumpColor(plantWater) }}>{pumpText(plantWater)}</span></button>
-              )}
-              {heater && (
-                <button onClick={() => setShowHeater(true)} className="flex items-center gap-2 rounded-full px-4 py-2 text-base active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${heaterColor(heater)}`, fontFamily: C.body }} title="Water heater / chiller: tap to change"><Thermometer size={17} color={heaterColor(heater)} /><span className="text-white/55">Heater</span><span className="font-bold" style={{ color: heaterColor(heater) }}>{heaterText(heater)}</span></button>
-              )}
+              <button onClick={() => setShowWater(true)} className="flex items-center gap-2 rounded-full px-4 py-2 text-base active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${ORANGE}`, fontFamily: C.body }} title="Plant water: temps, heater, pump and valves">
+                <Droplets size={17} color={ORANGE} /><span className="text-white/55">Plant water</span>
+                {tankTemp && <span className="font-bold" style={{ color: mixerColor(mixerAge(tankTemp.received_at)) }}>{fmtTempF(tankTemp.temp_f)}</span>}
+                {waterParts.map(([t, c]) => <span key={t} className="text-sm font-semibold whitespace-nowrap" style={{ color: c }}>{t}</span>)}
+                <ChevronRight size={16} color={ORANGE} />
+              </button>
               </div>
             </div>
             <div className="shrink-0 hidden md:flex"><WeatherBar /></div>
@@ -8864,8 +8870,6 @@ function DispatchApp({ email, role, onLogout }) {
           {/* Phone / tablet: the stats in one compact wrap-around row. */}
           <div className="lg:hidden shrink-0 flex flex-wrap gap-1.5">
             {[[CheckCircle2, GREEN, "Poured", fmtYards(bonusYards ?? completedTodayYards) + " CY", GREEN, GREEN + "1a", GREEN + "55"],
-              ...waterTemps.map((w) => [Droplets, ORANGE, w.station, fmtTempF(w.temp_f), mixerColor(mixerAge(w.received_at)), NAVY, `${ORANGE}55`]),
-              ...waterValves.map((v) => [Droplets, valveColor(v), v.station, valveText(v), valveColor(v), NAVY, `${valveColor(v)}55`])
             ].map(([Icon, ic, label, value, vc, bg, bd]) => (
               <div key={label} className="flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 min-w-0" style={{ background: bg, border: `1px solid ${bd}`, fontFamily: C.body }}>
                 <Icon size={13} color={ic} className="shrink-0" />
@@ -8873,20 +8877,12 @@ function DispatchApp({ email, role, onLogout }) {
                 <span className="text-xs font-bold whitespace-nowrap" style={{ color: vc }}>{value}</span>
               </div>
             ))}
-            {plantWater && plantWater.received_at && (
-              <button onClick={() => setShowWater(true)} className="flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 min-w-0 active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${pumpColor(plantWater)}`, fontFamily: C.body }}>
-                <Power size={13} color={pumpColor(plantWater)} className="shrink-0" />
-                <span className="text-white/55 text-[10px]">Pump</span>
-                <span className="text-xs font-bold whitespace-nowrap" style={{ color: pumpColor(plantWater) }}>{pumpText(plantWater)}</span>
-              </button>
-            )}
-            {heater && (
-              <button onClick={() => setShowHeater(true)} className="flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 min-w-0 active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${heaterColor(heater)}`, fontFamily: C.body }}>
-                <Thermometer size={13} color={heaterColor(heater)} className="shrink-0" />
-                <span className="text-white/55 text-[10px]">Heater</span>
-                <span className="text-xs font-bold whitespace-nowrap" style={{ color: heaterColor(heater) }}>{heaterText(heater)}</span>
-              </button>
-            )}
+            <button onClick={() => setShowWater(true)} className="flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 min-w-0 active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${ORANGE}`, fontFamily: C.body }}>
+              <Droplets size={13} color={ORANGE} className="shrink-0" />
+              <span className="text-white/55 text-[10px]">Water</span>
+              {tankTemp && <span className="text-xs font-bold whitespace-nowrap" style={{ color: mixerColor(mixerAge(tankTemp.received_at)) }}>{fmtTempF(tankTemp.temp_f)}</span>}
+              {waterParts.map(([t, c]) => <span key={t} className="text-[11px] font-semibold whitespace-nowrap" style={{ color: c }}>{t}</span>)}
+            </button>
           </div>
 
           {err && (
