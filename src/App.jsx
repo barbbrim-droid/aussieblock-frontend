@@ -3888,9 +3888,15 @@ function HeaterPanel({ initial, onChange }) {
   const tempOld = st.water_age_s == null || st.water_age_s > 600;
   const doing = !st.board_online ? "Control board is offline"
     : !st.heater_online ? "Board is online, but the heater isn't answering it"
+    : st.heater_reports !== st.commanded ? "Unit hasn't matched the command"
     : st.commanded === "heat" ? "Heating now" : st.commanded === "cool" ? "Cooling now"
     : st.mode === "off" ? "Off" : `Idle: ${st.reason || "waiting"}`;
   const stepBtn = { background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)", color: "#fff", fontFamily: C.cond };
+  // What we told the unit, next to what the unit itself says back.
+  const told = { off: "Off", heat: "Heat", cool: "Cool" };
+  const says = { off: "Off", heat: "Heating", cool: "Cooling" };
+  const unitSays = st.board_online && st.heater_online ? says[st.heater_reports] : "No reply";
+  const unitOk = st.board_online && st.heater_online && st.heater_reports === st.commanded;
 
   return (
     <div className="rounded-xl p-3 mb-2" style={{ background: NAVY }}>
@@ -3898,6 +3904,15 @@ function HeaterPanel({ initial, onChange }) {
             <div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>Heater / chiller</div>
             <div className="text-sm font-bold text-right" style={{ color: st.board_online && st.heater_online ? color[st.commanded] : "#ff8a85" }}>{doing}</div>
           </div>
+          <div className="grid grid-cols-2 gap-2 mt-2">
+            {[["Board is sending", st.board_online ? told[st.commanded] : "Offline", st.board_online ? "#fff" : "#ff8a85"], ["Unit says", unitSays, unitOk ? color[st.heater_reports] : "#ff8a85"]].map(([k, v, c]) => (
+              <div key={k} className="rounded-lg px-3 py-2" style={{ background: NAVY_DEEP }}>
+                <div className="text-white/50 text-xs">{k}</div>
+                <div className="text-base font-bold" style={{ color: c, fontFamily: C.cond }}>{v}</div>
+              </div>
+            ))}
+          </div>
+          {st.board_online && st.reason && <div className="text-white/45 text-xs mt-2 break-words">{st.reason}</div>}
           {tempOld && <div className="rounded-lg px-3 py-2 text-xs mt-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>No fresh tank temperature, so the heater and chiller stay off until it comes back.</div>}
 
           <div className="grid grid-cols-3 gap-2 mt-3">
