@@ -30,26 +30,36 @@ export function logout() {
 // Pass options.timeoutMs to abort a request that never responds — without it a
 // hung backend would leave the fetch promise pending forever (e.g. a Promise.all
 // of order-pricing calls that never resolves, leaving a spinner stuck on screen).
+//
+// Phones drop the connection when the app is in the background, so the first
+// request after reopening often dies with "Failed to fetch". Reads are retried
+// quietly. Writes are never retried, since the first one may have gone through.
+const RETRY_WAITS_MS = [300, 1000, 2000]
+async function fetchWithRetry(url, opts, timeoutMs) {
+  const isRead = !opts.method || opts.method.toUpperCase() === 'GET'
+  for (let attempt = 0; ; attempt++) {
+    const ctrl = timeoutMs ? new AbortController() : null
+    const timer = ctrl && setTimeout(() => ctrl.abort(), timeoutMs)
+    try {
+      return await fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts)
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('Request timed out', { cause: e })
+      if (!isRead) throw new Error("Lost connection. Check whether it went through before trying again.", { cause: e })
+      if (attempt >= RETRY_WAITS_MS.length) throw new Error('No connection to the server', { cause: e })
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+    await new Promise((r) => setTimeout(r, RETRY_WAITS_MS[attempt]))
+  }
+}
+
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) }
   const token = getToken()
   if (token) headers['Authorization'] = `Bearer ${token}`
 
   const { timeoutMs, ...fetchOpts } = options
-  let res
-  if (timeoutMs) {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs)
-    try {
-      res = await fetch(`${API_BASE}${path}`, { ...fetchOpts, headers, signal: ctrl.signal })
-    } catch (e) {
-      throw new Error(e.name === 'AbortError' ? 'Request timed out' : (e.message || 'Network error'))
-    } finally {
-      clearTimeout(timer)
-    }
-  } else {
-    res = await fetch(`${API_BASE}${path}`, { ...fetchOpts, headers })
-  }
+  const res = await fetchWithRetry(`${API_BASE}${path}`, { ...fetchOpts, headers }, timeoutMs)
 
   if (res.status === 401) {
     // Token missing/expired — clear it so the app can show the login screen.

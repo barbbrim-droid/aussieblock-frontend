@@ -3955,14 +3955,26 @@ const WATER_EVENT = {
 function PumpValvePanel({ initial, valves, onChange }) {
   const [st, setSt] = useState(initial);
   const [busy, setBusy] = useState("");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState("");          // a button press that failed
+  const [pollErr, setPollErr] = useState("");  // live status isn't updating
 
+  // One missed check is normal after reopening the app. Only say so after 3 in a
+  // row, and clear it as soon as one works.
   useEffect(() => {
-    let alive = true;
-    const load = () => getPlantWater().then((s) => { if (alive) setSt(s); }).catch((e) => { if (alive) setErr(e.message); });
-    load();
-    const t = setInterval(load, 3000);
-    return () => { alive = false; clearInterval(t); };
+    let alive = true, timer, fails = 0;
+    const loop = async () => {
+      try {
+        const s = await getPlantWater();
+        if (!alive) return;
+        fails = 0; setSt(s); setPollErr("");
+      } catch {
+        if (!alive) return;
+        if (++fails >= 3) setPollErr("Can't reach the server, so this status may be old. Still trying.");
+      }
+      timer = setTimeout(loop, 3000);
+    };
+    loop();
+    return () => { alive = false; clearTimeout(timer); };
   }, []);
 
   const send = async (key, on) => {
@@ -4001,6 +4013,7 @@ function PumpValvePanel({ initial, valves, onChange }) {
     <div>
           {!st.board_online && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{st.received_at ? `Relay board offline, last heard ${timeAgo(st.received_at)}. Changes are saved and apply when it reconnects.` : "No relay board has connected yet. These controls won't move anything until one does."}</div>}
           {st.board_online && st.note && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>Board: {st.note}</div>}
+          {pollErr && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>{pollErr}</div>}
           {err && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{err}</div>}
           {row("pump", "Circulating pump", st.board_online && st.actual.pump ? `Pulling from ${st.actual.ag_suction ? "above-ground" : "below-ground"} tank${st.pump_changed_at ? `, started ${timeAgo(st.pump_changed_at)}` : ""}` : "2 HP, 230 V", ["Turn on", "Running"], ["Turn off", "Stopped"], GRN)}
           {row("ag_suction", "Above-ground tank suction", "Normally closed. When closed, the pump pulls from below ground", ["Open", "Open"], ["Close", "Closed"], AMB, GRN)}
