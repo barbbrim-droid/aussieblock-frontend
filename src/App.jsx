@@ -3987,10 +3987,20 @@ function PumpValvePanel({ initial, valves, onChange }) {
 
   const GRN = "#4caf50", GRY = "#9aa7b5", AMB = "#f5b74e", RED = "#ef5350";   // valves: green = normal position, amber = not
   const fill = valves[0];
-  const fillSeen = fill && !mixerAge(fill.received_at).dead;
-  const row = (key, title, sub, onLabel, offLabel, onColor, offColor = GRY) => {
+  const fillSeen = fill && fill.received_at && Date.now() - new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(fill.received_at) ? fill.received_at : fill.received_at + "Z").getTime() < 5 * 60000;   // it reports every 30 s
+  // The float is on its own board, so the fill valve has its own status. Only
+  // "Lock closed" goes through the pump and valve board.
+  const lockKnown = st.board_online && st.want.fill_lock === st.actual.fill_lock;
+  const fillStatus = st.board_online && !lockKnown ? ["Waiting…", AMB]
+    : st.board_online && st.actual.fill_lock ? ["Locked closed", AMB]
+    : fillSeen ? [fill.valve_open ? "Filling" : "Tank full", GRN]
+    : ["Float board offline", RED];
+  const fillSub = (fillSeen ? `Float checked ${timeAgo(fill.received_at)}` : fill ? `Float last heard ${timeAgo(fill.received_at)}` : "Runs off the float switch")
+    + (st.board_online ? "" : st.want.fill_lock || st.actual.fill_lock ? ". Lock can't be confirmed while the pump and valve board is offline" : ". Lock closed won't work until the pump and valve board is back");
+  const row = (key, title, sub, onLabel, offLabel, onColor, offColor = GRY, status = null) => {
     const want = st.want[key], act = st.actual[key];
     const waiting = st.board_online && want !== act;
+    const [stText, stColor] = status || (!st.board_online ? ["Offline", RED] : waiting ? ["Waiting…", AMB] : act ? [onLabel[1], onColor] : [offLabel[1], offColor]);
     return (
       <div key={key} className="rounded-xl p-3 mb-2" style={{ background: NAVY }}>
         <div className="flex items-start justify-between gap-3">
@@ -3998,7 +4008,7 @@ function PumpValvePanel({ initial, valves, onChange }) {
             <div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>{title}</div>
             <div className="text-white/50 text-xs mt-0.5">{sub}</div>
           </div>
-          <div className="text-sm font-bold shrink-0" style={{ color: !st.board_online ? RED : waiting ? "#f5b74e" : act ? onColor : offColor }}>{!st.board_online ? "Offline" : waiting ? "Waiting…" : act ? onLabel[1] : offLabel[1]}</div>
+          <div className="text-sm font-bold shrink-0" style={{ color: stColor }}>{stText}</div>
         </div>
         <div className="grid grid-cols-2 gap-2 mt-3">
           {[[false, offLabel[0], offColor], [true, onLabel[0], onColor]].map(([v, label, color]) => (
@@ -4011,14 +4021,14 @@ function PumpValvePanel({ initial, valves, onChange }) {
 
   return (
     <div>
-          {!st.board_online && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{st.received_at ? `Relay board offline, last heard ${timeAgo(st.received_at)}. Changes are saved and apply when it reconnects.` : "No relay board has connected yet. These controls won't move anything until one does."}</div>}
+          {!st.board_online && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{st.received_at ? `Pump and valve board offline, last heard ${timeAgo(st.received_at)}. Changes are saved and apply when it reconnects. The float has its own board.` : "No relay board has connected yet. These controls won't move anything until one does."}</div>}
           {st.board_online && st.note && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>Board: {st.note}</div>}
           {pollErr && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>{pollErr}</div>}
           {err && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{err}</div>}
           {row("pump", "Circulating pump", st.board_online && st.actual.pump ? `Pulling from ${st.actual.ag_suction ? "above-ground" : "below-ground"} tank${st.pump_changed_at ? `, started ${timeAgo(st.pump_changed_at)}` : ""}` : "2 HP, 230 V", ["Turn on", "Running"], ["Turn off", "Stopped"], GRN)}
           {row("ag_suction", "Above-ground tank suction", "Normally closed. When closed, the pump pulls from below ground", ["Open", "Open"], ["Close", "Closed"], AMB, GRN)}
           {row("bg_return", "Below-ground tank return", "Normally open. To close it with the pump running, open the above-ground suction first", ["Open", "Open"], ["Close", "Closed"], GRN, AMB)}
-          {row("fill_lock", "Fill valve", fillSeen ? `Float says ${fill.valve_open ? "filling" : "tank full"} right now` : "Runs off the float switch", ["Lock closed", "Locked closed"], ["Float controls it", "On float"], AMB, GRN)}
+          {row("fill_lock", "Fill valve", fillSub, ["Lock closed", "Locked closed"], ["Float controls it", "On float"], AMB, GRN, fillStatus)}
           {st.events.length > 0 && (
             <div className="mt-3">
               <div className="text-white/50 text-xs mb-1">Recent changes</div>
