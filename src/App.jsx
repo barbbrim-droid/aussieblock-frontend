@@ -140,7 +140,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Dec28-v111";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Dec30-v113";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -4012,13 +4012,12 @@ function HeaterPanel({ initial, onChange }) {
 
 // Header chip for the circulating pump.
 
-// Panel: circulating pump, tank valves and the fill-valve lockout. Each row
+// Panel: circulating pump, tank valves and the fill valve (monitor only). Each row
 // shows what the relay board reports, not just what was asked for.
 const WATER_EVENT = {
   pump: ["Pump", "turned on", "turned off"],
   ag_suction: ["Above-ground suction", "opened", "closed"],
   bg_return: ["Below-ground return", "opened", "closed"],
-  fill_lock: ["Fill valve", "locked closed", "set back to float"],
 };
 function PumpValvePanel({ initial, valves, onChange }) {
   const [st, setSt] = useState(initial);
@@ -4054,21 +4053,17 @@ function PumpValvePanel({ initial, valves, onChange }) {
   };
 
   const GRN = "#4caf50", GRY = "#9aa7b5", AMB = "#f5b74e", RED = "#ef5350";   // valves: green = normal position, amber = not
+  const events = st.events.filter((e) => e.output !== "fill_lock");   // old lock presses never moved the valve
   const fill = valves[0];
   const fillSeen = fill && fill.received_at && Date.now() - new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(fill.received_at) ? fill.received_at : fill.received_at + "Z").getTime() < 5 * 60000;   // it reports every 30 s
-  // The float is on its own board, so the fill valve has its own status. Only
-  // "Lock closed" goes through the pump and valve board.
-  const lockKnown = st.board_online && st.want.fill_lock === st.actual.fill_lock;
-  const fillStatus = st.board_online && !lockKnown ? ["Waiting…", AMB]
-    : st.board_online && st.actual.fill_lock ? ["Locked closed", AMB]
-    : fillSeen ? [fill.valve_open ? "Filling" : "Tank full", GRN]
-    : ["Float board offline", RED];
-  const fillSub = (fillSeen ? `Float checked ${timeAgo(fill.received_at)}` : fill ? `Float last heard ${timeAgo(fill.received_at)}` : "Runs off the float switch")
-    + (st.board_online ? "" : st.want.fill_lock || st.actual.fill_lock ? ". Lock can't be confirmed while the pump and valve board is offline" : ". Lock closed won't work until the pump and valve board is back");
-  const row = (key, title, sub, onLabel, offLabel, onColor, offColor = GRY, status = null) => {
+  // The fill valve is monitor only: the float runs it from its own board, and the
+  // pump and valve board's lockout relay is not wired to it.
+  const [fillText, fillColor] = fillSeen ? [fill.valve_open ? "Filling" : "Tank full", GRN] : ["Float board offline", RED];
+  const fillSub = "Monitor only. The float runs it" + (fill ? `, ${fillSeen ? "checked" : "last heard"} ${timeAgo(fill.received_at)}` : "");
+  const row = (key, title, sub, onLabel, offLabel, onColor, offColor = GRY) => {
     const want = st.want[key], act = st.actual[key];
     const waiting = st.board_online && want !== act;
-    const [stText, stColor] = status || (!st.board_online ? ["Offline", RED] : waiting ? ["Waiting…", AMB] : act ? [onLabel[1], onColor] : [offLabel[1], offColor]);
+    const [stText, stColor] = !st.board_online ? ["Offline", RED] : waiting ? ["Waiting…", AMB] : act ? [onLabel[1], onColor] : [offLabel[1], offColor];
     return (
       <div key={key} className="rounded-xl p-3 mb-2" style={{ background: NAVY }}>
         <div className="flex items-start justify-between gap-3">
@@ -4093,14 +4088,20 @@ function PumpValvePanel({ initial, valves, onChange }) {
           {st.board_online && st.note && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>Board: {st.note}</div>}
           {pollErr && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>{pollErr}</div>}
           {err && <div className="rounded-lg px-3 py-2 text-xs mb-2" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85" }}>{err}</div>}
-          {row("pump", "Circulating pump", st.board_online && st.actual.pump ? `Pulling from ${st.actual.ag_suction ? "above-ground" : "below-ground"} tank${st.pump_changed_at ? `, started ${timeAgo(st.pump_changed_at)}` : ""}` : "2 HP, 230 V", ["Turn on", "Running"], ["Turn off", "Stopped"], GRN)}
+          {row("pump", "Circulating pump", st.board_online && st.actual.pump ? `Pulling from ${st.actual.ag_suction ? "above-ground" : "below-ground"} tank${st.pump_changed_at ? `, started ${timeAgo(st.pump_changed_at)}` : ""}` : "2 HP, 110 V", ["Turn on", "Running"], ["Turn off", "Stopped"], GRN)}
           {row("ag_suction", "Above-ground tank suction", "Normally closed. When closed, the pump pulls from below ground", ["Open", "Open"], ["Close", "Closed"], AMB, GRN)}
           {row("bg_return", "Below-ground tank return", "Normally open. To close it with the pump running, open the above-ground suction first", ["Open", "Open"], ["Close", "Closed"], GRN, AMB)}
-          {row("fill_lock", "Fill valve", fillSub, ["Lock closed", "Locked closed"], ["Float controls it", "On float"], AMB, GRN, fillStatus)}
-          {st.events.length > 0 && (
+          <div className="rounded-xl p-3 mb-2 flex items-start justify-between gap-3" style={{ background: NAVY }}>
+            <div className="min-w-0">
+              <div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>Fill valve</div>
+              <div className="text-white/50 text-xs mt-0.5">{fillSub}</div>
+            </div>
+            <div className="text-sm font-bold shrink-0" style={{ color: fillColor }}>{fillText}</div>
+          </div>
+          {events.length > 0 && (
             <div className="mt-3">
               <div className="text-white/50 text-xs mb-1">Recent changes</div>
-              {st.events.map((e, i) => { const [n, on, off] = WATER_EVENT[e.output] || [e.output, "on", "off"]; return (
+              {events.map((e, i) => { const [n, on, off] = WATER_EVENT[e.output] || [e.output, "on", "off"]; return (
                 <div key={i} className="flex justify-between gap-3 text-xs py-1" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}><span className="text-white/80">{n} {e.on ? on : off} <span className="text-white/45">by {e.by}</span></span><span className="text-white/45 shrink-0">{timeAgo(e.at)}</span></div>
               ); })}
             </div>
