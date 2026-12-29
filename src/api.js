@@ -819,6 +819,16 @@ export function getPlusLoads() {
 export function getCustomers() {
   return request('/customers')
 }
+// Add a customer who isn't in QuickBooks yet (staff or sales). If the name is
+// already on file the existing customer comes back with existed: true. Returns
+// { id, name, contact, email, cod, existed, quickbooks: 'created'|'linked'|'none', warning }.
+export function createCustomer({ name, phone, email, addToQuickbooks }) {
+  return request('/customers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, phone, email, add_to_quickbooks: !!addToQuickbooks }),
+  })
+}
 export function setCustomerLogin(customerId, email, password, phone) {
   return request(`/customers/${customerId}/login`, {
     method: 'POST',

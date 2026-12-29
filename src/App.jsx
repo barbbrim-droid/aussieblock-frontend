@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, createContext, useContext, Fragment } from "react";
 import { Truck, MapPin, Clock, ChevronLeft, CheckCircle2, Circle, Plus, FileText, Bell, User, List, Building2, Send, CreditCard, ChevronRight, Phone, Download, LogOut, Loader2, RefreshCw, Inbox, Navigation, Activity, Package, KeyRound, Search, X, CalendarPlus, Trash2, CalendarDays, Sun, Cloud, CloudRain, CloudSnow, CloudLightning, CloudSun, CloudFog, Wind, Moon, CloudMoon, Droplets, Calculator, ClipboardList, Save, Printer, BookOpen, UploadCloud, AlertTriangle, Layers, Check, Camera, Pencil, MessageSquare, Power, ClipboardCheck, Menu, Thermometer, Battery, Scale, DollarSign, Trophy } from "lucide-react";
-import { login, pinLogin, getMe, getOrders, getOrder, getBilling, syncBilling, getInvoicePayLink, markInvoicePaid, unmarkInvoicePaid, placeSuggestions, getTrucks, setOrderStatus, assignTruck, assignDriver, getCustomers, setCustomerLogin, removeCustomerLogin, createOrder, deleteOrder, editOrder, requestOrder, addTruck, deleteTruck, getFuel, saveFuelPrices, getTruckFuel, addFuelFill, editFuelFill, deleteFuelFill, getMixerReadings, resetMixerTotal, getWaterTankTemps, getWaterValves, getHeaterStatus, setHeater, getPlantWater, setPlantWater, getDrivers, addDriver, deleteDriver, getDriverOrders, saveDriverNotes, setDriverStatus, attachFuelMileage, logManualFuel, signOffOrder, signOffLoad, getSignatureDataUrl, getBatchTicketImages, getLoadBatchTicketImages, getSmsEnabled, textInvite, listStaff, createStaff, deleteStaff, staffTextInvite, setCustomerCod, setCustomerPrice, codFromAging, getOrderPaymentStatus, getPriceSheet, savePriceSheet, getOrderPricing, getOrdersPricingBulk, setOrderDelivery, setOrderPrice, setOrderFiber, getMixes, addLoad, updateLoad, removeLoad, uploadBatchTicket, openBatchTicket, deleteBatchTicket, uploadLoadBatchTicket, openLoadBatchTicket, deleteLoadBatchTicket, saveBatchData, setOrderArchived, getDocs, uploadDoc, openDoc, deleteDoc, getMaterials, updateMaterial, getReceipts, addReceipt, editReceipt, deleteReceipt, uploadReceiptPhoto, fetchReceiptPhotoUrl, deleteReceiptPhoto, getPOs, createPO, editPO, deletePO, getMessageThreads, getMessageThread, sendMessage, getDriverMessages, getDriverUnread, sendDriverMessage, sendMessagePhoto, sendDriverPhoto, fetchMessageImageUrl, logout, isLoggedIn, getPumpState, pumpControl, listPumpPins, createPumpPin, deletePumpPin, submitPlantChecklist, getPlantChecklists, getPlantChecklist, getEmployees, saveEmployee, deactivateEmployee, removeEmployee, timeclockPunch, getTimeEntries, addTimeEntry, editTimeEntry, deleteTimeEntry, getWeightTicketOptions, createWeightTicket, getWeightTickets, getMyWeightTickets, editWeightTicket, deleteWeightTicket, rereadWeightTicket, uploadWeightTicketPhoto, fetchWeightTicketPhotoUrl, deleteWeightTicketPhoto, openWeightTicketPdf, getProfit, openProfitReport, getFuelOdometer, setTruckOdometer, getIncentive, getGpsDevices, getIncentiveHistory, setIncentiveDay, downloadIncentiveCsv, recordIncentivePayout, undoIncentivePayout, addIncentiveExclusion, removeIncentiveExclusion, getDeliveryTerms } from "./api";
+import { login, pinLogin, getMe, getOrders, getOrder, getBilling, syncBilling, getInvoicePayLink, markInvoicePaid, unmarkInvoicePaid, placeSuggestions, getTrucks, setOrderStatus, assignTruck, assignDriver, getCustomers, createCustomer, setCustomerLogin, removeCustomerLogin, createOrder, deleteOrder, editOrder, requestOrder, addTruck, deleteTruck, getFuel, saveFuelPrices, getTruckFuel, addFuelFill, editFuelFill, deleteFuelFill, getMixerReadings, resetMixerTotal, getWaterTankTemps, getWaterValves, getHeaterStatus, setHeater, getPlantWater, setPlantWater, getDrivers, addDriver, deleteDriver, getDriverOrders, saveDriverNotes, setDriverStatus, attachFuelMileage, logManualFuel, signOffOrder, signOffLoad, getSignatureDataUrl, getBatchTicketImages, getLoadBatchTicketImages, getSmsEnabled, textInvite, listStaff, createStaff, deleteStaff, staffTextInvite, setCustomerCod, setCustomerPrice, codFromAging, getOrderPaymentStatus, getPriceSheet, savePriceSheet, getOrderPricing, getOrdersPricingBulk, setOrderDelivery, setOrderPrice, setOrderFiber, getMixes, addLoad, updateLoad, removeLoad, uploadBatchTicket, openBatchTicket, deleteBatchTicket, uploadLoadBatchTicket, openLoadBatchTicket, deleteLoadBatchTicket, saveBatchData, setOrderArchived, getDocs, uploadDoc, openDoc, deleteDoc, getMaterials, updateMaterial, getReceipts, addReceipt, editReceipt, deleteReceipt, uploadReceiptPhoto, fetchReceiptPhotoUrl, deleteReceiptPhoto, getPOs, createPO, editPO, deletePO, getMessageThreads, getMessageThread, sendMessage, getDriverMessages, getDriverUnread, sendDriverMessage, sendMessagePhoto, sendDriverPhoto, fetchMessageImageUrl, logout, isLoggedIn, getPumpState, pumpControl, listPumpPins, createPumpPin, deletePumpPin, submitPlantChecklist, getPlantChecklists, getPlantChecklist, getEmployees, saveEmployee, deactivateEmployee, removeEmployee, timeclockPunch, getTimeEntries, addTimeEntry, editTimeEntry, deleteTimeEntry, getWeightTicketOptions, createWeightTicket, getWeightTickets, getMyWeightTickets, editWeightTicket, deleteWeightTicket, rereadWeightTicket, uploadWeightTicketPhoto, fetchWeightTicketPhotoUrl, deleteWeightTicketPhoto, openWeightTicketPdf, getProfit, openProfitReport, getFuelOdometer, setTruckOdometer, getIncentive, getGpsDevices, getIncentiveHistory, setIncentiveDay, downloadIncentiveCsv, recordIncentivePayout, undoIncentivePayout, addIncentiveExclusion, removeIncentiveExclusion, getDeliveryTerms } from "./api";
 
 // True when the logged-in office user may see financials & account info (full
 // staff). False for "worker" logins (concrete crew / TxDOT engineers). Provided
@@ -2969,6 +2969,54 @@ function copyAndOpenMessages(text) {
   window.open("https://messages.google.com/web", "_blank", "noopener");
 }
 
+// Add a customer who isn't in QuickBooks yet. Used in the New order window and the
+// Customers panel. onAdded(customer, message) gets the new (or already existing) one.
+function NewCustomerForm({ initialName = "", onAdded, onCancel }) {
+  const canFinance = useContext(FinanceContext);   // only the office can write to QuickBooks
+  const [name, setName] = useState(initialName);
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [toQb, setToQb] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const save = async () => {
+    setBusy(true); setErr("");
+    try {
+      const c = await createCustomer({ name: name.trim(), phone: phone.trim(), email: email.trim(), addToQuickbooks: canFinance && toQb });
+      const text = c.existed ? `${c.name} is already a customer.`
+        : c.quickbooks === "created" ? `${c.name} added here and in QuickBooks.`
+        : c.quickbooks === "linked" ? `${c.name} was already in QuickBooks. Added and linked.`
+        : c.warning ? `${c.name} added here, but not in QuickBooks: ${c.warning}`
+        : `${c.name} added. Not in QuickBooks yet.`;
+      onAdded(c, { ok: !c.warning, text });
+    } catch (e) { setErr(e.message); setBusy(false); }
+  };
+
+  const inCls = "w-full rounded-lg px-3 py-2 mb-2 text-sm text-white outline-none placeholder:text-white/30";
+  const inSt = { background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.12)", fontFamily: C.body };
+  return (
+    <div className="rounded-xl p-3 mb-3" style={{ background: NAVY, border: `1px solid ${ORANGE}` }}>
+      <div className="text-white text-sm font-semibold mb-2" style={{ fontFamily: C.cond }}>New customer</div>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer or company name" aria-label="Customer name" autoComplete="off" autoFocus className={inCls} style={inSt} />
+      <input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" placeholder="Phone (optional)" aria-label="Phone" autoComplete="off" className={inCls} style={inSt} />
+      <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email (optional)" aria-label="Email" autoComplete="off" className={inCls} style={inSt} />
+      {canFinance && (
+        <button type="button" role="checkbox" aria-checked={toQb} onClick={() => setToQb(!toQb)} className="w-full flex items-center gap-2 py-1.5 mb-2 text-sm text-white text-left" style={{ fontFamily: C.body }}>
+          {toQb ? <CheckCircle2 size={16} color={ORANGE} /> : <Circle size={16} className="text-white/30" />} Also add to QuickBooks
+        </button>
+      )}
+      {err && <div className="rounded-lg px-3 py-2 mb-2 text-xs" style={{ background: "rgba(239,83,80,0.12)", color: "#ff8a85", fontFamily: C.body }}>{err}</div>}
+      <div className="flex gap-2">
+        <button type="button" onClick={onCancel} disabled={busy} className="flex-1 rounded-lg py-2 text-sm font-semibold disabled:opacity-50" style={{ background: NAVY_DEEP, color: "rgba(255,255,255,0.7)", border: "1px solid rgba(255,255,255,0.12)", fontFamily: C.body }}>Cancel</button>
+        <button type="button" onClick={save} disabled={busy || !name.trim()} className="flex-1 rounded-lg py-2 flex items-center justify-center gap-2 text-sm font-bold active:scale-[0.98] disabled:opacity-50" style={{ background: ORANGE, color: NAVY_DEEP, fontFamily: C.body }}>
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add customer
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // Staff tool: create or reset the login a customer uses to see their own orders
 // & billing, then text them an invite. Lives in the dispatch board's right column.
 function CustomerLogins({ orders = [], trucks = [], onReordered }) {
@@ -2987,6 +3035,7 @@ function CustomerLogins({ orders = [], trucks = [], onReordered }) {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [codOnly, setCodOnly] = useState(false);   // filter list to COD customers
+  const [adding, setAdding] = useState(false);     // "New customer" form open
 
   const [syncing, setSyncing] = useState(false);
   const [acct, setAcct] = useState(null);          // selected customer's billing (invoices + balance)
@@ -3148,6 +3197,17 @@ function CustomerLogins({ orders = [], trucks = [], onReordered }) {
           style={{ fontFamily: C.body }}
         />
       </div>
+      {adding ? (
+        <NewCustomerForm
+          initialName={shown.length === 0 ? filter.trim() : ""}
+          onCancel={() => setAdding(false)}
+          onAdded={async (c, m) => { setAdding(false); setFilter(c.name); setCodOnly(false); await load(); pick(c); setMsg(m); }}
+        />
+      ) : (
+        <button type="button" onClick={() => setAdding(true)} className="w-full flex items-center justify-center gap-2 rounded-xl py-2 mb-2 text-sm font-semibold active:scale-[0.99]" style={{ background: NAVY, color: ORANGE, border: `1px solid ${ORANGE}55`, fontFamily: C.body }}>
+          <Plus size={14} /> New customer
+        </button>
+      )}
       {/* Sync with QuickBooks on demand (billing also auto-syncs when opened) */}
       <button onClick={syncNow} disabled={syncing} className="w-full flex items-center justify-center gap-2 rounded-xl py-2 mb-2 text-sm font-semibold active:scale-[0.99] transition-transform disabled:opacity-60" style={{ background: NAVY, color: ORANGE, border: `1px solid ${ORANGE}55`, fontFamily: C.body }}>
         <RefreshCw size={14} className={syncing ? "animate-spin" : ""} /> {syncing ? "Syncing with QuickBooks…" : "Sync QuickBooks now"}
@@ -7185,6 +7245,8 @@ function NewOrderModal({ trucks, onClose, onCreated, initial, simple = false }) 
   const [customers, setCustomers] = useState([]);
   const [custFilter, setCustFilter] = useState("");
   const [customerId, setCustomerId] = useState(null);
+  const [addingCust, setAddingCust] = useState(false);   // "New customer" form open
+  const [custMsg, setCustMsg] = useState(null);          // result of adding one
   const [site, setSite] = useState(initial?.site || "");
   const [date, setDate] = useState("");
   const [time, setTime] = useState(/^\d{2}:\d{2}/.test(initial?.time || "") ? initial.time : "");
@@ -7249,10 +7311,17 @@ function NewOrderModal({ trucks, onClose, onCreated, initial, simple = false }) 
                   <span className="text-white text-sm truncate">{selCust.name}</span>
                   {selCust.cod && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "#6aa9ff22", color: "#6aa9ff" }}>COD</span>}
                 </span>
-                <button onClick={() => { setCustomerId(null); setCustFilter(""); }} className="text-xs shrink-0 ml-2" style={{ color: ORANGE }}>change</button>
+                <button onClick={() => { setCustomerId(null); setCustFilter(""); setCustMsg(null); }} className="text-xs shrink-0 ml-2" style={{ color: ORANGE }}>change</button>
               </div>
               {selCust.cod && <div className="mt-1.5 rounded-lg px-3 py-2 text-xs font-semibold flex items-center gap-1.5" style={{ background: "#6aa9ff1a", color: "#6aa9ff", fontFamily: C.body }}><CreditCard size={13} /> COD customer — send a payment request to the office to generate an invoice.</div>}
+              {custMsg && <div className="mt-1.5 rounded-lg px-3 py-2 text-xs" style={{ background: custMsg.ok ? GREEN + "1a" : WARN + "1a", color: custMsg.ok ? GREEN : WARN, fontFamily: C.body }}>{custMsg.text}</div>}
             </div>
+          ) : addingCust ? (
+            <NewCustomerForm
+              initialName={custFilter.trim()}
+              onCancel={() => setAddingCust(false)}
+              onAdded={(c, m) => { setCustomers((cs) => [...cs.filter((x) => x.id !== c.id), c]); setCustomerId(c.id); setCustMsg(m); setAddingCust(false); }}
+            />
           ) : (
             <div className="mb-3">
               <div className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.12)" }}>
@@ -7269,6 +7338,9 @@ function NewOrderModal({ trucks, onClose, onCreated, initial, simple = false }) 
                   ))}
                 </div>
               )}
+              <button type="button" onClick={() => setAddingCust(true)} className="w-full mt-1 rounded-lg px-3 py-2 flex items-center gap-2 text-sm font-semibold text-left" style={{ color: ORANGE, border: `1px solid ${ORANGE}55`, fontFamily: C.body }}>
+                <Plus size={14} className="shrink-0" /> <span className="truncate">{f && shown.length === 0 ? `Not found. Add "${custFilter.trim()}"` : "New customer"}</span>
+              </button>
             </div>
           )}
 
