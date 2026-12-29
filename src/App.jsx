@@ -189,6 +189,10 @@ function forcedMixFor(name) {
   return "";
 }
 const SLUMPS = ["0\"", "1\"", "2\"", "3\"", "4\"", "5\"", "6\"", "7\""];
+// Flowable fill is poured much wetter: it goes up to 10", and picking it sets 10".
+const FLOWABLE_SLUMP = "10\"";
+const FLOWABLE_SLUMPS = [...SLUMPS, "8\"", "9\"", FLOWABLE_SLUMP];
+const isFlowable = (mix) => /flow(able)?\s*fill/i.test(mix || "");
 const ADMIXTURES = ["Set Control", "Accelerant", "Fiber", "Color"];
 // Selectable fiber products + their standard dose (lbs/yd). MAC 330 is the TxDOT
 // standard; Mac Matrix 360 is the legacy macrofiber.
@@ -785,11 +789,18 @@ function useConcreteSpec(initial, customerName, isStaff = false) {
   const [mix, setMix] = useState(forcedMix || p.mix);
   // When the order is for a single-mix customer, snap the mix to theirs and keep
   // it there even if the customer is picked/changed after the form opened.
-  useEffect(() => { if (forcedMix && mix !== forcedMix) setMix(forcedMix); }, [forcedMix]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (forcedMix && mix !== forcedMix) pickMix(forcedMix); }, [forcedMix]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [useFor, setUseFor] = useState(p.useFor);
   const [useOther, setUseOther] = useState(p.useOther);
   const [qty, setQty] = useState(p.qty);
   const [slump, setSlump] = useState(p.slump);
+  // Going to flowable fill sets its 10" slump; leaving it goes back to the standard 5".
+  const pickMix = (m) => {
+    if (isFlowable(m) && !isFlowable(mix)) setSlump(FLOWABLE_SLUMP);
+    else if (!isFlowable(m) && !SLUMPS.includes(slump)) setSlump("5\"");
+    setMix(m);
+  };
+  const slumpOptions = isFlowable(mix) ? FLOWABLE_SLUMPS : SLUMPS;
   const [admix, setAdmix] = useState(p.admix);
   const [extraSet, setExtraSet] = useState(p.extraSet);
   const [fiberLbs, setFiberLbs] = useState(p.fiberLbs);
@@ -834,7 +845,7 @@ function useConcreteSpec(initial, customerName, isStaff = false) {
       <input value={project} onChange={(e) => setProject(e.target.value)} placeholder="Project or job name / reference" className={inCls + " mb-3"} style={inSt} />
 
       <label className={lbl}>Mix</label>
-      <select value={mix} onChange={(e) => setMix(e.target.value)} disabled={!!forcedMix} className={inCls + (forcedMix ? " mb-1 opacity-70" : " mb-3")} style={inSt}>
+      <select value={mix} onChange={(e) => pickMix(e.target.value)} disabled={!!forcedMix} className={inCls + (forcedMix ? " mb-1 opacity-70" : " mb-3")} style={inSt}>
         {forcedMix ? (
           <option value={forcedMix}>{forcedMix}</option>
         ) : (<>
@@ -875,7 +886,7 @@ function useConcreteSpec(initial, customerName, isStaff = false) {
         <div>
           <label className={lbl}>Slump</label>
           <select value={slump} onChange={(e) => setSlump(e.target.value)} className={inCls} style={inSt}>
-            {SLUMPS.map((sl) => <option key={sl} value={sl}>{sl}</option>)}
+            {slumpOptions.map((sl) => <option key={sl} value={sl}>{sl}</option>)}
           </select>
         </div>
       </div>
