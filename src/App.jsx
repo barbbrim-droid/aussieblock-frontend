@@ -140,7 +140,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Dec30-v113";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Dec30-v114";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -3926,6 +3926,21 @@ function FuelModal({ onClose }) {
 
 // Panel: water heater/chiller control. Off / Heat / Cool plus a target for
 // each. The ESP32 at the unit picks changes up within about 10 seconds.
+// The board tacks the unit's raw reply onto its reason ("heating | rx 21: FF 00 ...").
+// Staff only need the words and whether anything looks like an alarm. The unit's
+// reply is A5 .. 10 .. 73 0A followed by A0 01 <mode> 01 and then six zeros. Pentair
+// doesn't publish the alarm codes, so any change from that is shown as a possible alarm
+// until we've seen what the unit's screen says with it. Seen so far, in the last byte:
+// 04 when the circulating pump was shut off with the unit heating (12/30/2026).
+const HEATER_ALARMS = { "01 00 00 00 00 00 04": "Low water flow" };
+function heaterReply(st) {
+  const [words, raw = ""] = String(st.reason || "").split("|").map((x) => x.trim());
+  const m = raw.match(/A5 \w\w 10 \w\w 73 0A((?: \w\w){10})/);
+  const d = m ? m[1].trim().split(" ") : null;
+  const alarm = !st.board_online || !st.heater_online || !d ? null : d[3] !== "01" || d.slice(4).some((b) => b !== "00");
+  const code = alarm ? d.slice(3).join(" ") : "";
+  return { words, alarm, name: HEATER_ALARMS[code], code };
+}
 const HEATER_LIMITS = { heat: [60, 104], cool: [45, 90] };
 function HeaterPanel({ initial, onChange }) {
   const [st, setSt] = useState(initial);
@@ -3955,11 +3970,13 @@ function HeaterPanel({ initial, onChange }) {
   const dirty = mode !== st.mode || (mode === "heat" && heat !== st.heat_target_f) || (mode === "cool" && cool !== st.cool_target_f);
   const color = { off: "#9aa7b5", heat: "#ff9d4d", cool: "#4da3ff" };
   const tempOld = st.water_age_s == null || st.water_age_s > 600;
+  const reply = heaterReply(st);
   const doing = !st.board_online ? "Control board is offline"
     : !st.heater_online ? "Board is online, but the heater isn't answering it"
+    : reply.name && st.heater_reports === "off" ? "Stopped on an alarm"
     : st.heater_reports !== st.commanded ? "Unit hasn't matched the command"
     : st.commanded === "heat" ? "Heating now" : st.commanded === "cool" ? "Cooling now"
-    : st.mode === "off" ? "Off" : `Idle: ${st.reason || "waiting"}`;
+    : st.mode === "off" ? "Off" : `Idle: ${reply.words || "waiting"}`;
   const stepBtn = { background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)", color: "#fff", fontFamily: C.cond };
   // What we told the unit, next to what the unit itself says back.
   const told = { off: "Off", heat: "Heat", cool: "Cool" };
@@ -3981,7 +3998,11 @@ function HeaterPanel({ initial, onChange }) {
               </div>
             ))}
           </div>
-          {st.board_online && st.reason && <div className="text-white/45 text-xs mt-2 break-words">{st.reason}</div>}
+          <div className="rounded-lg px-3 py-2 mt-2 flex items-center justify-between gap-3" style={{ background: reply.alarm ? "rgba(239,83,80,0.16)" : NAVY_DEEP }}>
+            <div className="text-white/50 text-xs">Alarm</div>
+            <div className="text-base font-bold text-right" style={{ color: reply.alarm ? "#ff8a85" : reply.alarm === false ? "#4caf50" : "#9aa7b5", fontFamily: C.cond }}>{reply.alarm ? reply.name || "Possible alarm, check the unit's screen" : reply.alarm === false ? "None reported" : "Unknown"}</div>
+          </div>
+          {reply.alarm && !reply.name && <div className="text-white/45 text-xs mt-1">Code {reply.code}</div>}
           {tempOld && <div className="rounded-lg px-3 py-2 text-xs mt-2" style={{ background: "rgba(245,158,11,0.14)", color: "#f5b74e" }}>No fresh tank temperature, so the heater and chiller stay off until it comes back.</div>}
 
           <div className="grid grid-cols-3 gap-2 mt-3">
@@ -4143,6 +4164,7 @@ function waterProblems(tank, heater, water) {
   if (water && water.received_at && !water.board_online) p.push("Pump offline");
   if (heater && !heater.board_online) p.push("Heater offline");
   else if (heater && heater.mode !== "off" && !heater.heater_online) p.push("Heater not answering");
+  else if (heater && heaterReply(heater).alarm) p.push(heaterReply(heater).name ? `Heater: ${heaterReply(heater).name.toLowerCase()}` : "Heater alarm?");
   return p;
 }
 function WaterModal({ temps, valves, heater, water, onHeater, onWater, onClose }) {
