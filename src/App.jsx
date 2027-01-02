@@ -126,7 +126,6 @@ const STATUS_META = {
   returning: { label: "Returning to yard", color: "#4da3ff" },
   complete: { label: "Complete", color: GREEN },
 };
-const STAGES = ["Loading at yard", "En route", "Delivered"];
 // The delivery stages staff can set from the dispatch board, in order. Mirrors
 // ORDER_STATUSES in the backend — keep the two in sync.
 const ORDER_STATUSES = ["requested", "scheduled", "ongoing", "batched", "enroute", "onsite", "pouring", "washout", "returning", "complete"];
@@ -150,7 +149,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Jan02-v117";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Jan02-v118";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -321,85 +320,129 @@ function CompletedRow({ o, onArchived }) {
   );
 }
 
-// Running volume on a continuous pour — the yards sent so far (every load batched,
-// the same figure the batch ticket prints top-right), against what was ordered.
-// `compact` is the one-line version for an order card.
-function pourVolume(o) {
-  const loads = o.loads || [];
-  const num = (v) => { const m = String(v ?? "").replace(/,/g, "").match(/\d*\.?\d+/); return m ? Number(m[0]) : 0; };
-  const sum = (f) => loads.filter(f).reduce((a, l) => a + num(l.qty), 0);
-  const received = (l) => l.has_signature || ["onsite", "pouring", "returning", "complete"].includes(l.status);
-  return {
-    total: sum(() => true), ordered: num(o.qty), count: loads.length,
-    received: sum(received), onTheWay: sum((l) => !received(l) && l.status === "enroute"),
-    loading: sum((l) => !received(l) && l.status !== "enroute"),
-  };
+// Is this truck being loaded right now? The server marks a load "batched" as soon
+// as it has a truck and a driver, which can be the day before, so also check that
+// the order is due and the truck is in the yard (or has no GPS to say otherwise).
+const isFutureOrder = (o) => /^\d{4}-\d{2}-\d{2}$/.test(o.when || "") && o.when > localToday();
+function isLoadingNow(o, l) {
+  if (l.status !== "batched" || isFutureOrder(o)) return false;
+  const mi = milesBetween(l.truck_position, PLANT);
+  return mi == null || mi < 0.35;
 }
-function RunningVolume({ o, compact = false }) {
-  const v = pourVolume(o);
-  if (!v.count) return null;
-  const r = (n) => String(Math.round(n * 100) / 100);
-  const pct = v.ordered > 0 ? Math.min(100, (v.total / v.ordered) * 100) : 0;
-  const bar = (h) => (
-    <div className="w-full rounded-full overflow-hidden" style={{ height: h, background: "rgba(255,255,255,0.1)" }}>
-      <div style={{ width: `${pct}%`, height: "100%", background: ORANGE }} />
-    </div>
-  );
-  if (compact) {
-    return (
-      <div className="mt-1.5" style={{ width: 92 }}>
-        <div className="text-[11px] font-semibold text-white/70 text-right mb-0.5" style={{ fontFamily: C.body }}>{r(v.total)}{v.ordered ? ` / ${r(v.ordered)}` : ""} yd</div>
-        {bar(4)}
-      </div>
-    );
-  }
-  const parts = [v.received && `${r(v.received)} yd received`, v.onTheWay && `${r(v.onTheWay)} yd on the way`, v.loading && `${r(v.loading)} yd loading`].filter(Boolean);
+// What a customer is told about one truck. Once it reaches them we stop: no pour
+// time, no trip back to the yard.
+function custTruckStage(o, l) {
+  if (o.status === "complete" || l.has_signature || ["returning", "complete"].includes(l.status)) return "delivered";
+  if (["onsite", "pouring", "washout"].includes(l.status)) return "here";
+  if (l.status === "enroute" && !isFutureOrder(o)) return "enroute";
+  return isLoadingNow(o, l) ? "loading" : "waiting";
+}
+const CUST_STAGES = {
+  requested: { label: "Waiting to be confirmed", color: "#6aa9ff" },
+  scheduled: { label: "Scheduled", color: "#9aa5b1" },
+  waiting: { label: "Not loaded yet", color: "#9aa5b1" },
+  between: { label: "More on the way soon", color: "#9aa5b1" },
+  loading: { label: "Loading now", color: "#fac775" },
+  enroute: { label: "On the way", color: "#4da3ff" },
+  here: { label: "Arrived", color: GREEN },
+  delivered: { label: "Delivered", color: GREEN },
+};
+// Concrete still to be sent: a truck that hasn't loaded, or yards with no truck yet.
+function moreToCome(o) {
+  const ts = orderTrucks(o);
+  return ts.some((l) => custTruckStage(o, l) === "waiting") || ts.reduce((n, l) => n + parseYards(String(l.qty ?? "")), 0) < parseYards(o.qty) - 0.25;
+}
+// The whole order in one word, led by the truck the customer is waiting on.
+function custOrderStage(o) {
+  if (o.status === "complete") return "delivered";
+  if (o.status === "requested") return "requested";
+  const st = orderTrucks(o).map((l) => custTruckStage(o, l));
+  for (const k of ["enroute", "loading", "here"]) if (st.includes(k)) return k;
+  return !st.includes("delivered") ? "scheduled" : moreToCome(o) ? "between" : "delivered";
+}
+const sitePin = (o) => (o.site_lat != null && o.site_lng != null ? { lat: o.site_lat, lng: o.site_lng } : null);
+const truckName = (label) => `Truck ${shortTruck(label)}`;
+// Job locations for orders dispatch hasn't pinned yet, looked up from the address
+// once each, so the first screen can say how far away a truck is.
+const _sitePins = {};
+function useSitePins(orders) {
+  const [, bump] = useState(0);
+  const need = [...new Set(orders.filter((o) => !sitePin(o) && o.site && ["loading", "enroute"].includes(custOrderStage(o))).map((o) => o.site))].join("|");
+  useEffect(() => {
+    let alive = true;
+    const todo = need.split("|").filter((a) => a && !(a in _sitePins));
+    if (todo.length) loadGoogleMaps().then((maps) => todo.forEach((a) => {
+      if (a in _sitePins) return;
+      _sitePins[a] = null;
+      try { new maps.Geocoder().geocode({ address: a }, (res, ok) => { if (ok === "OK" && res?.[0]) { const l = res[0].geometry.location; _sitePins[a] = { lat: l.lat(), lng: l.lng() }; if (alive) bump((n) => n + 1); } }); } catch { /* no lookup: the card still says it's on the way */ }
+    })).catch(() => {});
+    return () => { alive = false; };
+  }, [need]);
+  return (o) => sitePin(o) || _sitePins[o.site] || null;
+}
+// Road miles and minutes between two points, the same rough rule as the board's ETAs.
+function roadTrip(from, to) {
+  const mi = milesBetween(from, to);
+  return mi == null ? null : { mi: mi * 1.3, min: Math.round((mi * 1.3) / 30 * 60), close: mi < 0.2 };
+}
+const milesLabel = (mi) => `${mi < 10 ? mi.toFixed(1) : Math.round(mi)} miles`;
+
+// Top of the customer's first screen: how far away the next truck is, across all
+// their orders. On the road beats loading, loading beats what's only scheduled.
+function NextTruckCard({ orders, pinOf, onOpen }) {
+  const all = orders.filter((o) => o.status !== "complete" && o.status !== "requested").flatMap((o) => {
+    const ts = orderTrucks(o).map((l) => ({ o, l, stage: custTruckStage(o, l) })), coming = ts.filter((x) => x.stage === "enroute" || x.stage === "loading");
+    if (coming.length) return coming.map((x) => ({ ...x, trip: roadTrip(x.stage === "enroute" ? x.l.truck_position : PLANT, pinOf(o)) }));
+    const stage = custOrderStage(o), here = ts.find((x) => x.stage === "here");
+    if (here && !moreToCome(o)) return [here];
+    if (here || stage === "between") return [{ o, l: null, stage: "between" }];
+    return stage === "scheduled" && !(/^\d{4}-\d{2}-\d{2}$/.test(o.when || "") && o.when < localToday()) ? [{ o, l: null, stage }] : [];
+  });
+  const rank = (x) => ["enroute", "loading", "between", "here", "scheduled"].indexOf(x.stage), when = (o) => `${o.when} ${o.time || ""}`;
+  const next = all.sort((a, b) => rank(a) - rank(b) || (a.trip?.min ?? 999) - (b.trip?.min ?? 999) || when(a.o).localeCompare(when(b.o)))[0];
+  if (!next) return null;
+  const { o, l, stage, trip } = next, m = CUST_STAGES[stage], day = formatOrderDate(o.when), at = fmtClock(o.time);
+  const yd = l && parseYards(String(l.qty ?? "")) ? ` · ${fmtYards(parseYards(String(l.qty)))} yd` : "";
+  const arriving = trip && (trip.close || trip.min <= 0);
+  const [big, small] = {
+    enroute: [!trip ? "On the way" : arriving ? "Arriving now" : `${trip.min} min away`, `${truckName(l?.truck)}${yd}${trip && !arriving ? ` · ${milesLabel(trip.mi)} to go` : ""}`],
+    loading: ["Loading now", `${truckName(l?.truck)}${yd}${trip ? ` · about ${Math.max(1, trip.min)} min away once it leaves` : ""}`],
+    here: ["Arrived", `${truckName(l?.truck)}${yd} · last truck for this order`],
+    between: ["Not loaded yet", "This updates when the next truck starts loading."],
+    scheduled: [[day, at].filter(Boolean).join(" at ") || "Scheduled", "Distance and time show here once your truck leaves."],
+  }[stage];
   return (
-    <div className="rounded-2xl p-4 mt-3" style={{ background: NAVY, border: `1px solid ${ORANGE}` }}>
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <div className="text-xs font-bold uppercase tracking-wide" style={{ color: ORANGE, fontFamily: C.body }}>Running volume</div>
-          <div className="text-white text-4xl font-bold leading-none mt-1" style={{ fontFamily: C.cond }}>{r(v.total)} <span className="text-xl">yd³</span></div>
-        </div>
-        <div className="text-right text-white/55 text-xs" style={{ fontFamily: C.body }}>
-          {v.ordered ? <div>of {r(v.ordered)} yd³ ordered</div> : null}
-          <div>{v.count} load{v.count === 1 ? "" : "s"}</div>
-        </div>
-      </div>
-      <div className="mt-3">{bar(8)}</div>
-      {parts.length > 0 && <div className="text-white/50 text-xs mt-2" style={{ fontFamily: C.body }}>{parts.join(" · ")}</div>}
-    </div>
+    <button onClick={() => onOpen(o)} className="w-full text-left rounded-2xl p-4 mb-3 active:scale-[0.98] transition-transform" style={{ background: m.color + "1f", border: `1.5px solid ${m.color}`, fontFamily: C.body }}>
+      <div className="flex items-center justify-between gap-2 text-sm font-semibold text-white/75"><span className="truncate">{stage === "here" ? "Your truck" : "Next truck"} · {o.project || o.site}</span><ChevronRight size={16} className="shrink-0" /></div>
+      <div className={`${stage === "scheduled" ? "text-2xl" : "text-4xl"} font-bold leading-tight mt-1`} style={{ color: stage === "scheduled" ? "#fff" : m.color, fontFamily: C.cond }}>{big}</div>
+      <div className="text-white/80 text-sm mt-1">{small}</div>
+      <StageSteps stage={stage} along={l && tripDone(l.truck_position, pinOf(o))} />
+    </button>
   );
 }
 
-function OrderCard({ o, onOpen, showCustomer, showPay = true }) {
+// One order in the customer's list: when, where, what, and where it stands.
+function OrderCard({ o, onOpen, showPay = true, pin }) {
+  const stage = custOrderStage(o), m = CUST_STAGES[stage], live = ["loading", "enroute", "here", "between"].includes(stage);
+  const mine = orderTrucks(o).filter((l) => custTruckStage(o, l) === stage);
+  const eta = stage === "enroute" && pin ? mine.filter((l) => l.truck_position).map((l) => etaFor("enroute", l.truck_position, pin)).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0))[0] || "" : "";
+  const who = ["loading", "enroute", "here"].includes(stage) ? (mine.length > 1 ? `${mine.length} trucks` : truckName(mine[0].truck)) : "";
   return (
-    <button onClick={() => onOpen(o)} className="w-full text-left rounded-2xl p-4 mb-3 transition-transform active:scale-[0.98]" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.06)" }}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span style={{ color: ORANGE, fontFamily: C.cond }} className="text-sm font-bold tracking-wider">{o.ref}</span>
-            <span className="text-white/40 text-xs">·</span>
-            <span className="text-white/60 text-xs flex items-center gap-1"><Clock size={12} /> {[formatOrderDate(o.when), o.time].filter(Boolean).join(" · ")}</span>
-            {o.truck && o.truck !== "—" && (<><span className="text-white/40 text-xs">·</span><span className="text-white/60 text-xs flex items-center gap-1"><Truck size={12} /> {o.truck}</span></>)}
-          </div>
-          <div style={{ fontFamily: C.cond }} className="text-white text-lg font-semibold leading-tight mt-1 truncate">{o.project || o.site}</div>
-          {o.project && <div className="text-white/45 text-xs mt-0.5 truncate flex items-center gap-1"><MapPin size={12} /> {o.site}</div>}
-          <div className="text-white/50 text-sm mt-0.5">{showCustomer ? o.customer + " · " : ""}{o.mix}</div>
-          {orderExtras(o) && <div className="text-white/40 text-xs mt-0.5 truncate">{orderExtras(o)}</div>}
-          {o.use_for && <div className="text-white/40 text-xs mt-0.5 truncate">For: {o.use_for}</div>}
-          {o.notes && <div className="text-white/40 text-xs mt-0.5 truncate">Note: {o.notes}</div>}
-          {showPay && o.prepay_required && (
-            <div className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: o.prepaid ? "rgba(39,192,138,0.15)" : "rgba(231,115,42,0.15)", color: o.prepaid ? GREEN : ORANGE, fontFamily: C.body }}>
-              <CreditCard size={11} /> {o.prepaid ? "Paid" : "Payment due before delivery"}
-            </div>
-          )}
+    <button onClick={() => onOpen(o)} className="w-full text-left rounded-2xl overflow-hidden mb-3 transition-transform active:scale-[0.98]" style={{ background: NAVY, border: `1px solid ${live ? m.color + "77" : "rgba(255,255,255,0.08)"}`, fontFamily: C.body }}>
+      <div className="p-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-white text-xl font-bold truncate" style={{ fontFamily: C.cond }}>{o.project || o.site}</span>
+          <span className="text-white text-xl font-bold shrink-0 whitespace-nowrap" style={{ fontFamily: C.cond }}>{fmtYards(parseYards(o.qty))} <span className="text-white/50 text-sm font-semibold">yd</span></span>
         </div>
-        <div className="text-right shrink-0">
-          <div style={{ color: ORANGE, fontFamily: C.cond }} className="text-2xl font-bold leading-none">{o.qty}</div>
-          <div className="mt-2"><StatusPill status={o.status} /></div>
-          {o.is_pour && <RunningVolume o={o} compact />}
-        </div>
+        <div className="text-white/60 text-sm mt-0.5 truncate">{[[formatOrderDate(o.when), fmtClock(o.time)].filter(Boolean).join(" "), o.mix].filter(Boolean).join(" · ")}</div>
+        {showPay && o.prepay_required && !o.prepaid && (
+          <div className="flex items-center gap-1.5 mt-2 text-sm font-bold" style={{ color: ORANGE }}><CreditCard size={14} /> Payment due before delivery</div>
+        )}
+      </div>
+      <div className="px-4 py-2.5 flex items-center gap-2 text-sm font-bold" style={{ background: m.color + "1f", color: m.color }}>
+        <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: m.color }} />
+        <span className="flex-1 min-w-0 truncate">{m.label}{who ? ` · ${who}` : ""}{eta ? ` · ${eta}` : ""}</span>
+        <ChevronRight size={16} className="shrink-0 opacity-70" />
       </div>
     </button>
   );
@@ -435,22 +478,36 @@ function TrackMap({ progress }) {
   );
 }
 
-function Timeline({ stageIdx }) {
+// Package-tracking style line for the truck the customer is waiting on: a check at
+// each step reached, and the line fills toward the next one. Between "On the way"
+// and "Arrived" it follows the truck's real distance (`along`, 0 to 1).
+function StageSteps({ stage, along }) {
+  const at = { scheduled: 0, between: 0, loading: 1, enroute: 2, here: 3, delivered: 3 }[stage] ?? 0, c = CUST_STAGES[stage].color;
+  const past = at === 3 ? 0 : stage === "enroute" ? Math.min(0.9, Math.max(0.08, along ?? 0.3)) : stage === "loading" ? 0.5 : 0;
+  const steps = ["Scheduled", "Loading", "On the way", stage === "delivered" ? "Delivered" : "Arrived"], color = at === 0 ? "#9aa5b1" : c;
   return (
-    <div className="mt-4">
-      {STAGES.map((s, i) => {
-        const done = i < stageIdx, active = i === stageIdx;
-        return (
-          <div key={s} className="flex items-center gap-3 mb-2.5 last:mb-0">
-            {done ? <CheckCircle2 size={20} color={GREEN} /> : active ? (
-              <div className="relative"><Circle size={20} color={ORANGE} /><div className="absolute inset-0 m-auto w-2 h-2 rounded-full" style={{ background: ORANGE }} /></div>
-            ) : <Circle size={20} color="rgba(255,255,255,0.2)" />}
-            <span className="text-sm" style={{ color: done ? "rgba(255,255,255,0.55)" : active ? "#fff" : "rgba(255,255,255,0.3)", fontWeight: active ? 600 : 400, fontFamily: C.body }}>{s}</span>
-          </div>
-        );
-      })}
+    <div className="mt-4" style={{ fontFamily: C.body }} role="img" aria-label={`Step ${at + 1} of 4: ${steps[at]}`}>
+      <div className="relative h-7">
+        <div className="absolute rounded-full" style={{ left: 14, right: 14, top: 12, height: 4, background: "rgba(255,255,255,0.25)" }} />
+        <div className="absolute" style={{ left: 14, right: 14, top: 10, height: 8 }}><div className="h-full rounded-full" style={{ width: `${((at + past) / 3) * 100}%`, background: color, transition: "width 1s" }} /></div>
+        <div className="absolute inset-0 flex justify-between">
+          {steps.map((s, i) => (
+            <span key={s} className="w-7 h-7 rounded-full flex items-center justify-center" style={i <= at ? { background: color } : { background: NAVY_DEEP, border: "3px solid rgba(255,255,255,0.4)" }}>
+              {i <= at && <Check size={17} strokeWidth={3.5} color={NAVY_DEEP} />}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="relative h-5 mt-1.5 text-[13px]">
+        {steps.map((s, i) => <span key={s} className="absolute whitespace-nowrap" style={{ ...(i === 0 ? { left: 0 } : i === 3 ? { right: 0 } : { left: `calc(14px + (100% - 28px) * ${i / 3})`, transform: "translateX(-50%)" }), color: i === at ? "#fff" : "rgba(255,255,255,0.6)", fontWeight: i === at ? 700 : 500 }}>{s}</span>)}
+      </div>
     </div>
   );
+}
+// How much of the drive from the plant to the job is behind the truck.
+function tripDone(pos, pin) {
+  const whole = milesBetween(PLANT, pin), left = milesBetween(pos, pin);
+  return whole && left != null ? 1 - left / whole : null;
 }
 
 // Short ETA-to-site label for a tracked truck: real distance when we have its GPS
@@ -513,190 +570,111 @@ function TrackScreen({ order, onBack, onChanged, canFinance = true }) {
     return () => { alive = false; clearInterval(iv); };
   }, [order.ref]);
 
-  // Every order is load-tracked. The truck the customer cares about right now is
-  // the one en route, then on site/pouring, else the first load still in flight.
-  const loads = live.loads || [];
-  const activeLoad = loads.find((l) => l.status === "enroute")
-    || loads.find((l) => ["onsite", "pouring"].includes(l.status)) || null;
-  const repLoad = activeLoad || loads.find((l) => l.status !== "complete") || loads[0] || null;
-  // The map, headline ETA and status pill follow that truck (fall back to the
-  // order itself for an order that isn't load-tracked yet).
-  const trackPos = (repLoad && repLoad.truck_position) || live.truck_position || null;
-  const trackTruck = repLoad ? repLoad.truck : live.truck;
-  const trackDriver = repLoad ? repLoad.driver : live.driver;
-  const trackPhone = repLoad ? repLoad.driver_phone : live.driver_phone;   // driver's cell, when on file
-  const trackProgress = repLoad ? repLoad.progress : (live.progress || 0.05);
-  const trackStatus = repLoad ? repLoad.status : live.status;
-
-  // ETA to the job site for the tracked truck. Per-load ETA (shown per row) is
-  // only meaningful once a truck is en route — before that it's "Loading at yard".
-  const etaText = etaFor(trackStatus, trackPos, siteLatLng, trackProgress);
-  // For the customer, tracking is just the ETA of an incoming truck. The moment it
-  // arrives, tracking is over — no pour tracking, no return trip, no return ETA.
-  const loadEta = (ld) => ld.status === "enroute" ? etaFor(ld.status, ld.truck_position, siteLatLng, ld.progress) : null;
-  const arrived = ["onsite", "pouring", "returning", "complete"].includes(trackStatus);
-  const delivered = live.status === "complete" || trackStatus === "complete";
-  const preparing = !arrived && (live.status === "ongoing" || trackStatus === "batched" || live.status === "batched");
-  // Customer-friendly per-truck label — we don't surface "returning to yard" etc.
-  // Worker/customer view collapses the truck's stages: once it arrives (on site /
-  // pouring / returning / complete) it's simply "Delivered".
-  const custLabel = (st) => ["onsite", "pouring", "returning", "complete"].includes(st) ? "Delivered"
-    : st === "enroute" ? "En route"
-    : "Loading at yard";
-  const STATUS_STAGE = { batched: 0, enroute: 1, onsite: 2, pouring: 2, returning: 2, complete: 2 };
-  const isLive = ["batched", "ongoing", "enroute", "onsite", "pouring", "returning", "complete"].includes(live.status);
-  const tracking = trackStatus === "enroute";   // live map + ETA only while a truck is heading over
-  const stageIdx = STATUS_STAGE[trackStatus] ?? -1;
+  // The screen follows the truck the customer is waiting on: the nearest one on the
+  // way, else one being loaded, else one that has arrived.
+  const o = { ...order, ...live }, stage = custOrderStage(o), m = CUST_STAGES[stage];
+  const trucks = orderTrucks(o).map((l) => ({ ...l, stage: custTruckStage(o, l) }));
+  const pinOf = useSitePins([o]), pin = pinOf(o) || siteLatLng;   // where dispatch last saw a truck parked on this job beats the address lookup
+  const etaOf = (l) => (l.stage === "enroute" && l.truck_position && pin ? etaFor("enroute", l.truck_position, pin) : "");
+  const away = (l) => milesBetween(l.truck_position, pin) ?? 999;
+  const lead = trucks.filter((l) => l.stage === stage).sort((a, b) => away(a) - away(b))[0] || null;
+  const yd = (v) => fmtYards(parseYards(String(v ?? "")));
+  const sum = (k) => trucks.filter((l) => l.stage === k).reduce((n, l) => n + parseYards(String(l.qty ?? "")), 0);
+  const ordered = parseYards(o.qty), got = sum("delivered");
+  const sofar = [["here", "at your site"], ["enroute", "on the way"], ["loading", "loading"]].map(([k, t]) => sum(k) && `${fmtYards(sum(k))} yd ${t}`).filter(Boolean).join(" · ");
+  const when = [formatOrderDate(o.when), fmtClock(o.time)].filter(Boolean).join(" at ");
+  const others = trucks.filter((l) => l !== lead && l.stage === "loading").length;
+  const trip = lead && roadTrip(stage === "enroute" ? lead.truck_position : PLANT, pin), leadEta = lead ? etaOf(lead) : "";
+  const say = {
+    requested: ["Waiting to be confirmed", "We'll confirm this delivery shortly."],
+    scheduled: ["Scheduled", when ? `${when}. You'll see here when your truck starts loading.` : "We'll confirm the day and time."],
+    loading: ["Loading now", lead && `${truckName(lead.truck)} is at the plant loading ${yd(lead.qty)} yd. ${trip ? `It's about ${Math.max(1, trip.min)} min away once it leaves.` : "Your arrival time shows here once it leaves."}`],
+    enroute: [!leadEta ? "On the way" : leadEta === "Arriving" ? "Arriving now" : `${leadEta} away`, lead && `${truckName(lead.truck)} is on the way with ${yd(lead.qty)} yd${trip && leadEta && leadEta !== "Arriving" ? `, ${milesLabel(trip.mi)} to go` : ""}.${others ? ` ${others === 1 ? "Another truck is" : `${others} more trucks are`} loading.` : ""}`],
+    here: ["Your truck has arrived", lead && `${truckName(lead.truck)} · ${yd(lead.qty)} yd`],
+    between: ["More on the way soon", "You'll see here when the next truck starts loading."],
+    delivered: ["Delivered", "Your concrete has been delivered. Thank you!"],
+  }[stage];
+  const btn = "rounded-2xl py-3 flex items-center justify-center gap-2 font-semibold text-white active:scale-95 transition-transform", btnSt = { background: NAVY, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body };
+  const viewTicket = (l) => (l.seq == null ? openBatchTicket(o.ref) : openLoadBatchTicket(o.ref, l.seq)).catch((e) => alert(e.message));
 
   return (
-    <div className="px-4 pb-6 pt-2">
-      <button onClick={onBack} className="flex items-center gap-1 text-white/60 text-sm mb-3 active:opacity-60"><ChevronLeft size={18} /> Back</button>
-      <div className="flex items-baseline justify-between">
-        <span style={{ color: ORANGE, fontFamily: C.cond }} className="text-sm font-bold tracking-wider">{order.ref}</span>
-        <StatusPill status={trackStatus} label={["onsite", "pouring", "returning", "complete"].includes(trackStatus) ? "Delivered" : undefined} />
+    <div className="px-4 pb-6 pt-2" style={{ fontFamily: C.body }}>
+      <div className="flex items-center justify-between mb-2">
+        <button onClick={onBack} className="flex items-center gap-1 text-white/70 text-sm py-1 active:opacity-60"><ChevronLeft size={18} /> My orders</button>
+        <span className="text-white/50 text-sm">{o.ref}</span>
       </div>
-      <h2 style={{ fontFamily: C.cond }} className="text-white text-2xl font-bold leading-tight mt-1">{order.project || order.site}</h2>
-      {order.project && <p className="text-white/50 text-sm flex items-center gap-1"><MapPin size={13} /> {order.site}</p>}
-      {order.is_pour ? (
-        <p className="text-white/50 text-sm">{order.mix} · Ordered {order.qty} yd</p>
-      ) : (
-        <p className="text-white/50 text-sm">{order.mix} · {order.qty}</p>
-      )}
-      {orderExtras(order) && <p className="text-white/40 text-xs mt-0.5">{orderExtras(order)}</p>}
-      {order.is_pour && <RunningVolume o={{ ...order, ...live }} />}
+      <h2 style={{ fontFamily: C.cond }} className="text-white text-2xl font-bold leading-tight">{o.project || o.site}</h2>
+      <p className="text-white/60 text-sm mt-0.5">{[when, o.mix, `${fmtYards(ordered)} yd`].filter(Boolean).join(" · ")}</p>
 
-      {canFinance && order.prepay_required && !order.prepaid && (
+      {canFinance && o.prepay_required && !o.prepaid && (
         <div className="rounded-2xl p-4 mt-3" style={{ background: "rgba(231,115,42,0.12)", border: `1px solid ${ORANGE}` }}>
-          <div className="text-white font-bold text-sm" style={{ fontFamily: C.cond }}>Payment required before delivery</div>
-          <div className="text-white/55 text-xs mt-0.5" style={{ fontFamily: C.body }}>This is a COD order — pay now to get your delivery scheduled.</div>
-          <button onClick={payCod} className="w-full mt-2.5 rounded-xl py-2.5 flex items-center justify-center gap-2 font-bold active:scale-[0.98]" style={{ background: ORANGE, color: NAVY_DEEP, fontFamily: C.body }}><CreditCard size={16} /> Pay now</button>
-          {payErr && <div className="text-xs mt-1.5" style={{ color: "#ff8a85", fontFamily: C.body }}>{payErr}</div>}
-        </div>
-      )}
-      {canFinance && order.prepay_required && order.prepaid && (
-        <div className="mt-3 flex items-center gap-1.5 text-xs" style={{ color: GREEN, fontFamily: C.body }}><CheckCircle2 size={14} /> Payment received — your delivery is confirmed</div>
-      )}
-
-      {tracking ? (
-        <>
-          <div className="mt-4"><GoogleTrackMap site={order.site} truckPosition={trackPos} truckLabel={trackTruck} progress={trackProgress} onSite={setSiteLatLng} /></div>
-          <div className="grid grid-cols-2 gap-3 mt-3">
-            <div className="rounded-2xl p-4" style={{ background: NAVY }}><div className="flex items-center gap-1.5 text-white/50 text-xs uppercase tracking-wide"><Clock size={13} /> ETA</div><div style={{ color: ORANGE, fontFamily: C.cond }} className="text-3xl font-bold mt-1">{etaText}</div></div>
-            <div className="rounded-2xl p-4" style={{ background: NAVY }}><div className="flex items-center gap-1.5 text-white/50 text-xs uppercase tracking-wide"><Truck size={13} /> Vehicle</div><div style={{ fontFamily: C.cond }} className="text-white text-3xl font-bold mt-1">{trackTruck}</div>{trackDriver && trackDriver !== "—" && <div className="text-white/55 text-xs mt-1 flex items-center gap-1" style={{ fontFamily: C.body }}><User size={12} /> {trackDriver}</div>}</div>
-          </div>
-          <div className="rounded-2xl p-4 mt-3" style={{ background: NAVY }}><div className="text-white/50 text-xs uppercase tracking-wide">Delivery progress</div><Timeline stageIdx={stageIdx} /></div>
-        </>
-      ) : (arrived || delivered) ? (
-        // The truck has arrived — for the customer, tracking is over. No pour or
-        // return-trip tracking; just confirm it's here / delivered.
-        <div className="rounded-2xl p-6 mt-4 text-center" style={{ background: NAVY }}>
-          <CheckCircle2 size={30} color={GREEN} className="mx-auto mb-2" />
-          <div className="text-white text-lg font-bold" style={{ fontFamily: C.cond }}>Delivered</div>
-          <div className="text-white/55 text-sm mt-1" style={{ fontFamily: C.body }}>Your concrete has been delivered — thank you!</div>
-        </div>
-      ) : preparing ? (
-        // Loading at the yard (or a pour underway) but no truck is en route yet —
-        // the ETA appears once a truck heads out.
-        <div className="rounded-2xl p-5 mt-4 text-center" style={{ background: NAVY }}>
-          <Truck size={28} color={ORANGE_HOT} className="mx-auto mb-2" />
-          <div className="text-white text-lg font-bold" style={{ fontFamily: C.cond }}>Getting ready</div>
-          <div className="text-white/55 text-sm mt-1" style={{ fontFamily: C.body }}>Your concrete is being loaded — the ETA appears here once the truck heads out.</div>
-        </div>
-      ) : (
-        <div className="rounded-2xl p-6 mt-4 text-center" style={{ background: NAVY }}>
-          <Clock size={30} color={ORANGE} className="mx-auto mb-2" />
-          <div className="text-white text-lg font-bold" style={{ fontFamily: C.cond }}>{live.status === "requested" ? "Awaiting confirmation" : "Scheduled"}</div>
-          <div className="text-white/55 text-sm mt-1" style={{ fontFamily: C.body }}>
-            {live.status === "requested"
-              ? "Aussieblock will confirm this delivery shortly."
-              : `Scheduled for ${[formatOrderDate(live.when), live.time].filter(Boolean).join(" · ") || "a date to be confirmed"}.`}
-          </div>
-          <div className="text-white/40 text-xs mt-2" style={{ fontFamily: C.body }}>Live truck tracking appears here once your delivery is on its way.</div>
-        </div>
-      )}
-      {editable && (
-        <div className="grid grid-cols-2 gap-3 mt-3">
-          <button onClick={() => setShowEdit(true)} className="rounded-2xl py-3 flex items-center justify-center gap-2 font-semibold text-white active:scale-95 transition-transform" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body }}><FileText size={16} /> Modify</button>
-          <button onClick={cancelOrder} className="rounded-2xl py-3 flex items-center justify-center gap-2 font-semibold active:scale-95 transition-transform" style={{ background: "rgba(239,83,80,0.12)", border: "1px solid rgba(239,83,80,0.4)", color: "#ff8a85", fontFamily: C.body }}><X size={16} /> Cancel</button>
+          <div className="text-white font-bold text-base" style={{ fontFamily: C.cond }}>Payment required before delivery</div>
+          <div className="text-white/60 text-sm mt-0.5">This is a COD order. Pay now to get your delivery scheduled.</div>
+          <button onClick={payCod} className="w-full mt-2.5 rounded-xl py-2.5 flex items-center justify-center gap-2 font-bold active:scale-[0.98]" style={{ background: ORANGE, color: NAVY_DEEP }}><CreditCard size={16} /> Pay now</button>
+          {payErr && <div className="text-sm mt-1.5" style={{ color: "#ff8a85" }}>{payErr}</div>}
         </div>
       )}
 
-      <button onClick={() => setShowReorder(true)} className="w-full mt-3 rounded-2xl py-3.5 flex items-center justify-center gap-2 font-bold active:scale-[0.98] transition-transform" style={{ background: ORANGE, color: NAVY_DEEP, fontFamily: C.body }}><Plus size={18} /> Order again</button>
+      {canFinance && o.prepay_required && o.prepaid && <div className="mt-2 flex items-center gap-1.5 text-sm" style={{ color: GREEN }}><CheckCircle2 size={14} /> Payment received</div>}
 
-      {order.is_pour ? (
-        // Continuous pour: show each truck-load delivered, its yards, status, and ticket.
-        loads.length > 0 ? (
-          (() => {
-          const isReceived = (ld) => ld.has_signature || ld.status === "complete" || ld.status === "returning";
-          const receivedCount = loads.filter(isReceived).length;
-          return (
-          <div className="mt-3 rounded-2xl p-3" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.18)" }}>
-            <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
-              <span className="text-white/55 text-xs font-semibold uppercase tracking-wide" style={{ fontFamily: C.body }}>Loads · {fmtYards(live.yards_loaded || 0)} of {order.qty} yd</span>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full" style={{ background: GREEN + "22", color: GREEN, fontFamily: C.body }}>{receivedCount} of {loads.length} received</span>
-            </div>
-            <div className="flex flex-col gap-2">
-              {loads.map((ld) => {
-                const meta = STATUS_META[ld.status] || STATUS_META.scheduled;
-                const eta = loadEta(ld);
-                const received = isReceived(ld);
-                return (
-                  <div key={ld.seq} className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5" style={{ background: NAVY_DEEP, border: `1px solid ${received ? GREEN + "55" : "rgba(255,255,255,0.1)"}` }}>
-                    <div className="min-w-0">
-                      <div className="text-white text-sm font-semibold flex items-center gap-1.5" style={{ fontFamily: C.cond }}>Load {ld.seq} of {loads.length} · {ld.qty} yd</div>
-                      <div className="text-[11px] font-semibold mt-0.5 flex items-center gap-1" style={{ color: received ? GREEN : meta.color, fontFamily: C.body }}>
-                        {received ? <><CheckCircle2 size={12} /> Received</> : <>{custLabel(ld.status)}{eta && <span className="text-white/45">{` · ${eta}`}</span>}</>}
-                      </div>
-                    </div>
-                    {ld.driver && ld.driver !== "—" && telHref(ld.driver_phone) && !received && (
-                      <a href={telHref(ld.driver_phone)} title={`Call ${ld.driver} · ${fmtPhone(ld.driver_phone)}`} className="shrink-0 flex items-center gap-1 text-xs font-semibold px-3 py-2 rounded-lg active:scale-95 transition-transform" style={{ color: GREEN, background: GREEN + "18", border: `1px solid ${GREEN}55`, fontFamily: C.body }}>
-                        <Phone size={13} /> {ld.driver}
-                      </a>
-                    )}
-                    {ld.has_batch_ticket && (
-                      <button onClick={() => openLoadBatchTicket(order.ref, ld.seq).catch((e) => alert(e.message))} className="shrink-0 flex items-center gap-1 text-xs font-semibold px-3 py-2 rounded-lg active:scale-95 transition-transform" style={{ color: "#fff", background: NAVY, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body }}>
-                        <FileText size={14} /> Ticket
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-          );
-          })()
-        ) : order.has_batch_ticket ? (
-          // Legacy order: a pour with no loads but an order-level ticket (uploaded
-          // before load-tracking). Show the order-level ticket so it stays reachable.
-          <button onClick={() => openBatchTicket(order.ref).catch((e) => alert(e.message))} className="w-full mt-3 rounded-2xl py-3.5 flex items-center justify-center gap-2 font-semibold active:scale-95 transition-transform text-white" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body }}><FileText size={18} /> Batch ticket (PDF)</button>
-        ) : (
-          <div className="text-center text-white/35 text-xs py-2 mt-3" style={{ fontFamily: C.body }}>Loads will appear here as each truck is delivered.</div>
-        )
-      ) : order.has_batch_ticket ? (
-        <button onClick={() => openBatchTicket(order.ref).catch((e) => alert(e.message))} className="w-full mt-3 rounded-2xl py-3.5 flex items-center justify-center gap-2 font-semibold active:scale-95 transition-transform text-white" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body }}><FileText size={18} /> Batch ticket (PDF)</button>
-      ) : (
-        <div className="text-center text-white/35 text-xs py-2 mt-3" style={{ fontFamily: C.body }}>Batch ticket will appear here once it's uploaded.</div>
-      )}
-
-      {live.has_signature && (
-        <button onClick={() => setShowSignedTicket(true)} className="w-full mt-3 rounded-2xl py-3.5 flex items-center justify-center gap-2 font-semibold active:scale-95 transition-transform" style={{ background: GREEN + "18", border: `1px solid ${GREEN}55`, color: GREEN, fontFamily: C.body }}><CheckCircle2 size={18} /> Signed delivery ticket</button>
-      )}
-      {showSignedTicket && <DeliveryTicketModal order={live} onClose={() => setShowSignedTicket(false)} />}
-
-      {/* Call the driver bringing this load (their cell, from their login) — only once
-          a driver is assigned and has a number on file. Dispatch stays the fallback. */}
-      {trackDriver && trackDriver !== "—" && telHref(trackPhone) && (
-        <a href={telHref(trackPhone)} className="w-full mt-3 rounded-2xl py-3.5 flex items-center justify-center gap-2 font-bold active:scale-95 transition-transform" style={{ background: GREEN + "18", border: `1px solid ${GREEN}55`, color: GREEN, fontFamily: C.body }}>
-          <Phone size={17} /> Call your driver · {trackDriver} · {fmtPhone(trackPhone)}
-        </a>
-      )}
-      {/* Reach dispatch about this delivery — one number, call or text */}
-      <div className="grid grid-cols-2 gap-3 mt-3">
-        <a href={`tel:${DISPATCH_TEL}`} className="rounded-2xl py-3 flex items-center justify-center gap-2 font-semibold text-white active:scale-95 transition-transform" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body }}><Phone size={16} color={ORANGE} /> Call dispatch</a>
-        <a href={`sms:${DISPATCH_TEL}`} className="rounded-2xl py-3 flex items-center justify-center gap-2 font-semibold text-white active:scale-95 transition-transform" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body }}><Send size={16} color={ORANGE} /> Text dispatch</a>
+      <div className="rounded-2xl p-4 mt-3" style={{ background: m.color + "1f", border: `1px solid ${m.color}77` }}>
+        <div className="text-2xl font-bold leading-tight" style={{ color: m.color, fontFamily: C.cond }}>{say[0]}</div>
+        {say[1] && <div className="text-white/80 text-sm mt-1">{say[1]}</div>}
+        {stage !== "requested" && <StageSteps stage={stage} along={lead && tripDone(lead.truck_position, pin)} />}
       </div>
-      <div className="text-center text-white/35 text-xs mt-1.5" style={{ fontFamily: C.body }}>Dispatch · {DISPATCH_PHONE}</div>
 
+      {stage === "enroute" && lead && (
+        <div className="mt-3"><GoogleTrackMap key={lead.truck} site={o.site} truckPosition={lead.truck_position} truckLabel={shortTruck(lead.truck)} progress={lead.progress || 0.05} onSite={setSiteLatLng} /></div>
+      )}
+      {lead && ["loading", "enroute", "here"].includes(stage) && lead.driver && lead.driver !== "—" && telHref(lead.driver_phone) && (
+        <a href={telHref(lead.driver_phone)} className={btn + " w-full mt-3"} style={{ ...btnSt, color: GREEN, background: GREEN + "18", border: `1px solid ${GREEN}55` }}><Phone size={17} /> Call your driver, {lead.driver}</a>
+      )}
+
+      {trucks.length > 0 && (
+        <div className="mt-3 rounded-2xl p-4" style={{ background: NAVY }}>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-white text-lg font-bold" style={{ fontFamily: C.cond }}>{fmtYards(got)} of {fmtYards(ordered)} yd delivered</span>
+            <span className="text-white/60 text-sm whitespace-nowrap">{trucks.length} truck{trucks.length === 1 ? "" : "s"}</span>
+          </div>
+          <div className="w-full h-2 rounded-full overflow-hidden mt-2 flex" style={{ background: "rgba(255,255,255,0.12)" }}>
+            {["delivered", "here", "enroute", "loading"].map((k) => sum(k) > 0 && <div key={k} style={{ width: `${(sum(k) / Math.max(ordered, sum("delivered") + sum("here") + sum("enroute") + sum("loading"))) * 100}%`, background: CUST_STAGES[k].color, opacity: k === "here" ? 0.6 : 1 }} />)}
+          </div>
+          {sofar && <div className="text-white/60 text-sm mt-1.5">{sofar}</div>}
+          <div className="mt-2">
+            {trucks.map((l) => (
+              <div key={l.seq ?? "order"} className="flex items-center justify-between gap-3 py-2.5" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                <div className="min-w-0">
+                  <div className="text-white text-base font-semibold truncate" style={{ fontFamily: C.cond }}>{l.truck && l.truck !== "—" ? truckName(l.truck) : `Load ${l.seq}`} · {yd(l.qty)} yd</div>
+                  <div className="text-sm font-semibold flex items-center gap-1.5" style={{ color: CUST_STAGES[l.stage].color }}>{l.stage === "delivered" && <CheckCircle2 size={14} />}{CUST_STAGES[l.stage].label}{etaOf(l) ? ` · ${etaOf(l)}` : ""}</div>
+                </div>
+                {l.has_batch_ticket && <button onClick={() => viewTicket(l)} className="shrink-0 flex items-center gap-1.5 text-sm font-semibold text-white px-3 py-2 rounded-lg active:scale-95 transition-transform" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.18)" }}><FileText size={15} /> Ticket</button>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {/* A ticket on the order itself: older orders from before tickets were per truck. */}
+      {o.has_batch_ticket && !trucks.some((l) => l.has_batch_ticket) && <button onClick={() => openBatchTicket(o.ref).catch((e) => alert(e.message))} className={btn + " w-full mt-3"} style={btnSt}><FileText size={17} /> Batch ticket</button>}
+      {live.has_signature && <button onClick={() => setShowSignedTicket(true)} className={btn + " w-full mt-3"} style={btnSt}><CheckCircle2 size={17} color={GREEN} /> Signed delivery ticket</button>}
+
+      {(orderExtras(o) || o.use_for || o.notes || o.project) && (
+        <div className="mt-3 px-1 text-sm text-white/60">
+          {o.project && <div className="flex items-start gap-1.5"><MapPin size={14} className="mt-0.5 shrink-0" /> {o.site}</div>}
+          {orderExtras(o) && <div className="mt-1">{orderExtras(o)}</div>}
+          {o.use_for && <div className="mt-1">For: {o.use_for}</div>}
+          {o.notes && <div className="mt-1">Note: {o.notes}</div>}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 mt-4">
+        <a href={`tel:${DISPATCH_TEL}`} className={btn} style={btnSt}><Phone size={16} color={ORANGE} /> Call dispatch</a>
+        <a href={`sms:${DISPATCH_TEL}`} className={btn} style={btnSt}><Send size={16} color={ORANGE} /> Text dispatch</a>
+        {editable && <button onClick={() => setShowEdit(true)} className={btn} style={btnSt}><FileText size={16} /> Change order</button>}
+        {editable && <button onClick={cancelOrder} className={btn} style={{ ...btnSt, color: "#ff8a85" }}><X size={16} /> Cancel order</button>}
+      </div>
+      <button onClick={() => setShowReorder(true)} className={btn + " w-full mt-3"} style={stage === "delivered" ? { background: ORANGE, color: NAVY_DEEP } : btnSt}><Plus size={17} /> Order this again</button>
+
+      {showSignedTicket && <DeliveryTicketModal order={live} onClose={() => setShowSignedTicket(false)} />}
       {showEdit && <EditOrderModal order={order} onClose={() => setShowEdit(false)} onSaved={() => { setShowEdit(false); onChanged && onChanged(); onBack(); }} />}
       {showReorder && <OrderConcreteModal initial={order} onClose={() => setShowReorder(false)} onPlaced={() => { setShowReorder(false); onChanged && onChanged(); onBack(); }} companyName={order.customer} />}
     </div>
@@ -1232,6 +1210,7 @@ function OrdersScreen({ orders, account, onOpen, onPlaced, canFinance = true, co
   const [showOrder, setShowOrder] = useState(false);
   const [reorder, setReorder] = useState(null);   // a past order to "Order again"
   const [showNotifs, setShowNotifs] = useState(false);   // notifications panel
+  const pinOf = useSitePins(orders);
   const todayKey = localToday();
   const requested = orders.filter((o) => o.status === "requested");
   // Completed orders go to their own "Past orders" history (most recent first),
@@ -1252,8 +1231,8 @@ function OrdersScreen({ orders, account, onOpen, onPlaced, canFinance = true, co
   const notifs = [];
   orders.filter((o) => o.prepay_required && !o.prepaid).forEach((o) =>
     notifs.push({ key: "pay-" + o.ref, Icon: CreditCard, color: ORANGE, title: `Payment due — ${o.ref}`, sub: `${o.mix} · ${o.qty} — tap to pay`, order: o }));
-  orders.filter((o) => ["enroute", "onsite", "pouring", "returning"].includes(o.status)).forEach((o) =>
-    notifs.push({ key: "live-" + o.ref, Icon: Truck, color: ORANGE_HOT, title: `${(STATUS_META[o.status] || {}).label || "On the way"} — ${o.ref}`, sub: o.project || o.site, order: o }));
+  orders.map((o) => [o, custOrderStage(o)]).filter(([, k]) => ["loading", "enroute", "here"].includes(k)).forEach(([o, k]) =>
+    notifs.push({ key: "live-" + o.ref, Icon: Truck, color: CUST_STAGES[k].color, title: `${CUST_STAGES[k].label} — ${o.ref}`, sub: o.project || o.site, order: o }));
   orders.filter((o) => o.status === "requested").forEach((o) =>
     notifs.push({ key: "req-" + o.ref, Icon: Clock, color: "#6aa9ff", title: `Awaiting confirmation — ${o.ref}`, sub: `${o.mix} · ${o.qty}`, order: o }));
   (account?.invoices || []).filter((i) => i.status === "overdue" || i.status === "due").forEach((i) =>
@@ -1274,6 +1253,8 @@ function OrdersScreen({ orders, account, onOpen, onPlaced, canFinance = true, co
         </button>
       </div>
 
+      <NextTruckCard orders={orders} pinOf={pinOf} onOpen={onOpen} />
+
       <button onClick={() => setShowOrder(true)} className="w-full rounded-2xl py-3.5 mb-5 flex items-center justify-center gap-2 font-bold active:scale-[0.98] transition-transform" style={{ background: ORANGE, color: NAVY_DEEP, fontFamily: C.body }}>
         <Plus size={18} /> Order Concrete
       </button>
@@ -1282,16 +1263,17 @@ function OrdersScreen({ orders, account, onOpen, onPlaced, canFinance = true, co
       {orders.length === 0 && <div className="text-white/40 text-sm py-8 text-center" style={{ fontFamily: C.body }}>No orders yet. Tap “Order Concrete” to request a delivery.</div>}
 
       {requested.length > 0 && <div className={hdr} style={{ color: "#6aa9ff" }}>Pending confirmation</div>}
-      {requested.map((o) => <OrderCard key={o.ref} o={o} onOpen={onOpen} showPay={canFinance} />)}
+      {requested.map((o) => <OrderCard key={o.ref} o={o} onOpen={onOpen} showPay={canFinance} pin={pinOf(o)} />)}
 
       {todayO.length > 0 && <div className={hdr + " mt-5"}>Today</div>}
-      {todayO.map((o) => <OrderCard key={o.ref} o={o} onOpen={onOpen} showPay={canFinance} />)}
+      {todayO.map((o) => <OrderCard key={o.ref} o={o} onOpen={onOpen} showPay={canFinance} pin={pinOf(o)} />)}
 
       {upcomingO.length > 0 && <div className={hdr + " mt-5"}>Upcoming</div>}
-      {upcomingO.map((o) => <OrderCard key={o.ref} o={o} onOpen={onOpen} showPay={canFinance} />)}
+      {upcomingO.map((o) => <OrderCard key={o.ref} o={o} onOpen={onOpen} showPay={canFinance} pin={pinOf(o)} />)}
 
       {completed.length > 0 && <div className={hdr + " mt-5"}>Past orders · tap “Again” to reorder</div>}
       {completed.map((o) => <PastOrderRow key={o.ref} o={o} onOpen={onOpen} onReorder={setReorder} />)}
+      <div className="text-center text-white/30 text-[11px] mt-5">{BUILD_TAG}</div>
 
       {showOrder && <OrderConcreteModal onClose={() => setShowOrder(false)} onPlaced={onPlaced} companyName={account?.company || companyName} />}
       {reorder && <OrderConcreteModal initial={reorder} onClose={() => setReorder(null)} onPlaced={() => { setReorder(null); onPlaced && onPlaced(); }} companyName={account?.company || companyName} />}
@@ -1846,13 +1828,15 @@ function puckSvg({ text, sub, state, heading, faded }) {
 // line out to a box listing each one. `sx`/`sy` (1 or -1) say which way the box
 // goes, so it stays on the map. Returns the image and where its dot sits.
 function calloutBox(title, items) {
-  const cell = Math.max(...items.map((n) => n.text.length * 8.5 + 24), 44), cols = Math.min(items.length, cell > 80 ? 1 : 3) || 1;
-  const w = Math.max(cols * cell + 10, title ? title.length * 9 + 24 : 0), h = (title ? 24 : 4) + Math.ceil(items.length / cols) * 24 + 4;
-  return { cell, cols, w, h };
+  const noted = items.filter((n) => n.sub), plain = items.filter((n) => !n.sub), wide = (n) => n.text.length * 8.5 + 24;   // one with a note gets its own row
+  const cell = Math.max(44, ...plain.map(wide)), cols = Math.min(plain.length, cell > 80 ? 1 : 3) || 1;
+  const w = Math.max(plain.length ? cols * cell + 10 : 0, ...noted.map((n) => wide(n) + 10), title ? title.length * 9 + 24 : 0);
+  const spots = [...noted.map((n, i) => ({ ...n, x: 0, row: i })), ...plain.map((n, i) => ({ ...n, x: (i % cols) * cell, row: noted.length + Math.floor(i / cols) }))];
+  return { w, h: (title ? 24 : 4) + (noted.length + Math.ceil(plain.length / cols)) * 24 + 4, spots };
 }
 const CALLOUT_LINE = 30;
 function calloutSvg({ title, items, accent, sx, sy }) {
-  const safe = (v) => String(v).replace(/[<>&"]/g, ""), { cell, cols, w, h } = calloutBox(title, items), L = CALLOUT_LINE, m = 11;
+  const safe = (v) => String(v).replace(/[<>&"]/g, ""), { w, h, spots } = calloutBox(title, items), L = CALLOUT_LINE, m = 11;
   const W = w + L + m + 2, H = h + L + m + 2;
   const ax = sx > 0 ? m : W - m, ay = sy > 0 ? m : H - m;   // the dot
   const bx = sx > 0 ? m + L : 2, by = sy > 0 ? m + L : 2;    // the box
@@ -1861,7 +1845,7 @@ function calloutSvg({ title, items, accent, sx, sy }) {
     + `<circle cx="${ax}" cy="${ay}" r="7.5" fill="${accent}" stroke="#fff" stroke-width="2.5"/>`
     + `<rect x="${bx}" y="${by}" width="${w}" height="${h}" rx="7" fill="#050a14" stroke="${accent}" stroke-width="2"/>`
     + (title ? `<text x="${bx + 10}" y="${by + 19}" fill="${accent}">${safe(title)}</text>` : "")
-    + items.map((n, i) => { const x = bx + 7 + (i % cols) * cell, y = by + (title ? 24 : 4) + Math.floor(i / cols) * 24; return `<circle cx="${x + 8}" cy="${y + 12}" r="5" fill="${n.fill}" stroke="${n.ring}"/><text x="${x + 17}" y="${y + 17}" fill="#fff">${safe(n.text)}</text>`; }).join("")
+    + spots.map((n) => { const x = bx + 7 + n.x, y = by + (title ? 24 : 4) + n.row * 24; return `<circle cx="${x + 8}" cy="${y + 12}" r="5" fill="${n.fill}" stroke="${n.ring}"/><text x="${x + 17}" y="${y + 17}" fill="${n.sub ? n.ring : "#fff"}">${safe(n.text)}</text>`; }).join("")
     + `</svg>`;
   return { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`, W, H, ax, ay };
 }
@@ -1912,7 +1896,7 @@ function GoogleFleetMap({ trucks, sites = [], fill = false, puckFor, onTruck }) 
     const clash = (q) => taken.reduce((sum, o) => sum + Math.max(0, Math.min(q[2], o[2]) - Math.max(q[0], o[0])) * Math.max(0, Math.min(q[3], o[3]) - Math.max(q[1], o[1])), 0);
     const callout = (id, pos, title, list, accent, z) => {
       const info = list.map((t) => ({ t, ...puckRef.current(t) }));
-      const items = info.map((x) => ({ text: shortTruck(x.t.label) + (x.sub ? ` ${x.sub}` : ""), fill: FLEET_STATES[x.state].color, ring: FLEET_STATES[x.state].ring }));
+      const items = info.map((x) => ({ sub: x.sub, text: shortTruck(x.t.label) + (x.sub ? ` ${x.sub}` : ""), fill: FLEET_STATES[x.state].color, ring: FLEET_STATES[x.state].ring }));
       // Of the four corners, take the one that covers the least: other trucks and
       // boxes first, and running off the map counts heaviest.
       const [px, py] = toPx(pos), b = calloutBox(title, items), L = CALLOUT_LINE * k, bw = b.w * k, bh = b.h * k;
@@ -3076,7 +3060,7 @@ function OrderRow({ o, trucks, onStatus, onAssign, onCancel, onEdited, onCreated
 function orderTrucks(o) {
   if ((o.loads || []).length) return o.loads;
   if (!o.truck || o.truck === "—") return [];
-  return [{ seq: null, truck: o.truck, driver: o.driver, qty: o.qty, status: o.status, onsite_at: o.onsite_at, departed_at: o.departed_at, has_batch_ticket: o.has_batch_ticket }];
+  return [{ seq: null, truck: o.truck, driver: o.driver, qty: o.qty, status: o.status, onsite_at: o.onsite_at, departed_at: o.departed_at, has_batch_ticket: o.has_batch_ticket, has_signature: o.has_signature, progress: o.progress, driver_phone: o.driver_phone, truck_position: o.truck_position }];
 }
 const LOADED_STATUS = ["batched", "enroute", "onsite", "pouring", "washout", "returning", "complete"];
 const ticketsMissing = (o) => orderTrucks(o).filter((l) => LOADED_STATUS.includes(l.status) && !l.has_batch_ticket).length;
@@ -3099,6 +3083,7 @@ function SiteClock({ load, freeMin, exempt }) {
 // One order on the board. Tap the line for everything; the Ticket button is its own tap.
 function BoardRow({ o, tone, note, onOpen, onTicket, freeMin, exempt, dim }) {
   const clocks = orderTrucks(o).filter((l) => l.onsite_at && (!l.departed_at || (freeMin != null && !exempt && onsiteMinutes(l.onsite_at, l.departed_at) > freeMin)));
+  const loadingNow = orderTrucks(o).filter((l) => isLoadingNow(o, l));
   const missing = ticketsMissing(o), done = parseFloat(o.yards_loaded) || 0;
   return (
     <div className="flex items-stretch mb-1.5" style={{ background: tone ? tone + "1f" : NAVY, borderLeft: `5px solid ${tone || "#3a4757"}`, opacity: dim ? 0.75 : 1 }}>
@@ -3112,7 +3097,9 @@ function BoardRow({ o, tone, note, onOpen, onTicket, freeMin, exempt, dim }) {
           <span className="text-sm truncate flex-1 min-w-0" style={{ color: "rgba(255,255,255,0.6)", fontFamily: C.body }}>{[o.mix, o.project || o.site].filter(Boolean).join(" · ")}</span>
           <span className="text-sm font-bold whitespace-nowrap shrink-0" style={{ color: tone || "rgba(255,255,255,0.6)", fontFamily: C.body }}>{note}</span>
         </div>
-        {clocks.length > 0 && <div className="flex flex-wrap gap-1.5 mt-1.5">{clocks.map((l) => <SiteClock key={l.seq ?? "o"} load={l} freeMin={freeMin} exempt={exempt} />)}</div>}
+        {clocks.length + loadingNow.length > 0 && <div className="flex flex-wrap gap-1.5 mt-1.5">
+          {loadingNow.map((l) => <span key={`load-${l.seq ?? "o"}`} className="inline-flex items-center gap-1.5 text-sm font-semibold rounded-md px-2 py-0.5 whitespace-nowrap" style={{ background: "#fac77526", color: "#fac775", fontFamily: C.body }}><Truck size={13} className="shrink-0" />{shortTruck(l.truck)} loading{parseYards(String(l.qty ?? "")) ? ` ${fmtYards(parseYards(String(l.qty)))} yd` : ""}</span>)}
+          {clocks.map((l) => <SiteClock key={l.seq ?? "o"} load={l} freeMin={freeMin} exempt={exempt} />)}</div>}
       </button>
       {onTicket && (
         <button onClick={() => onTicket(o.ref)} className="shrink-0 w-[4.6em] sm:w-[5.6em] flex flex-col items-center justify-center gap-0.5 text-sm font-bold active:scale-95 transition-transform" style={{ borderLeft: "1px solid rgba(255,255,255,0.1)", color: missing ? "#ffb74d" : "rgba(255,255,255,0.7)", fontFamily: C.body }} title={missing ? `${missing} load${missing > 1 ? "s" : ""} still need a batch ticket` : "Batch tickets"}>
@@ -9042,7 +9029,7 @@ function DispatchApp({ email, role, onLogout }) {
   };
   const truckStatus = (t) => {
     // Order-level truck (a delivery assigned directly, no loads yet): match the order's own truck.
-    const o = activeOrders.find((x) => (!x.loads || x.loads.length === 0) && x.truck === t.label && LIVE_POUR_STATUS.includes(x.status));
+    const o = activeOrders.find((x) => (!x.loads || x.loads.length === 0) && x.truck === t.label && LIVE_POUR_STATUS.includes(x.status) && (x.status !== "batched" || isLoadingNow(x, x)));
     if (o) return statusToTruck(o.status, o.ref, o);
     // Loads: the truck is assigned to a load, not the umbrella order. A truck can
     // have SEVERAL loads in a pour (it finished one and is now reloading), so pick
@@ -9051,7 +9038,7 @@ function DispatchApp({ email, role, onLogout }) {
     let best = null;
     for (const p of activeOrders) {
       for (const ld of p.loads || []) {
-        if (ld.truck !== t.label || !LIVE_POUR_STATUS.includes(ld.status)) continue;
+        if (ld.truck !== t.label || !LIVE_POUR_STATUS.includes(ld.status) || (ld.status === "batched" && !isLoadingNow(p, ld))) continue;
         if (!best || (ld.seq || 0) >= (best.ld.seq || 0)) best = { ld, p };
       }
     }
@@ -9200,7 +9187,7 @@ function DispatchApp({ email, role, onLogout }) {
   const stateCounts = {};
   for (const x of boardTrucks) if (x.t.lat != null) stateCounts[fleetState(x.label)] = (stateCounts[fleetState(x.label)] || 0) + 1;
   const etaOf = Object.fromEntries(returningTrucks.map((t) => [t.label, t.eta]));
-  const puckFor = (t) => { const state = fleetState(truckStatus(t).label); return { state, sub: state === "returning" && etaOf[t.label] != null ? `${etaOf[t.label]} min` : "" }; };
+  const puckFor = (t) => { const state = fleetState(truckStatus(t).label); return { state, sub: state === "loading" ? "loading" : state === "returning" && etaOf[t.label] != null ? `${etaOf[t.label]} min` : "" }; };
   const freeMin = standby && standby.rate > 0 ? standby.freeMin : null;
   const isExempt = (o) => !!standby && standby.exempt.includes((o.customer || "").trim().toLowerCase());
   // What one line says on the right, and its color: blue = confirm, red = late,
@@ -9362,7 +9349,7 @@ function DispatchApp({ email, role, onLogout }) {
           <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-3">
             <div className="shrink-0 h-[38vh] lg:h-auto min-h-0 flex flex-col">
               <div className="shrink-0 flex items-center gap-x-4 gap-y-1 flex-wrap pb-2 text-sm" style={{ color: "rgba(255,255,255,0.75)", fontFamily: C.body }}>
-                {["loading", "enroute", "pouring", "returning", "yard", "other"].filter((k) => stateCounts[k] || (k !== "loading" && k !== "other")).map((k) => (
+                {["loading", "enroute", "pouring", "returning", "yard", "other"].filter((k) => stateCounts[k] || k !== "other").map((k) => (
                   <span key={k} className="flex items-center gap-1.5 whitespace-nowrap"><span className="inline-block w-3 h-3 rounded-full" style={{ background: FLEET_STATES[k].color, border: `1px solid ${FLEET_STATES[k].ring}` }} />{FLEET_STATES[k].label} <span className="font-bold text-white">{stateCounts[k] || 0}</span></span>
                 ))}
                 {noGps.length > 0 && <button onClick={() => setShowTrucks(true)} className="whitespace-nowrap" style={{ color: "#ffb74d" }}>No GPS: {noGps.join(", ")}</button>}
@@ -11114,7 +11101,7 @@ export default function App() {
               <Roo size={34} />
               <div className="leading-none">
                 <div style={{ color: NAVY_DEEP, fontFamily: C.cond }} className="text-xl font-bold tracking-tight">AUSSIEBLOCK</div>
-                <div style={{ color: NAVY_DEEP, fontFamily: C.body }} className="text-[11px] font-semibold opacity-70 -mt-0.5">Ready Mix · Delivery Tracking · {BUILD_TAG}</div>
+                <div style={{ color: NAVY_DEEP, fontFamily: C.body }} className="text-[11px] font-semibold opacity-70 -mt-0.5">Ready Mix</div>
               </div>
             </div>
             <div className="flex items-center gap-2">
