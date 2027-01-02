@@ -49,6 +49,16 @@ function haulerStatus(t) {
   if ((t.stopped_min || 0) >= 3) return { label: `Stopped · ${Math.round(t.stopped_min)} min`, color: "#e3c04a" };
   return { label: "On the road", color: AGG_COLOR };
 }
+// Wall-screen sizing for the dispatch board: on a big monitor or TV every label
+// grows so it reads from across the room. Scales text and icons by class rather
+// than zooming the page, because the pop-ups inside the board size off 100vh.
+// `.board-zoom` blocks (the per-load controls: fixed-width columns, no pop-ups)
+// are zoomed whole instead.
+const BOARD_SIZES = { "text-\\[10px\\]": 10, "text-\\[11px\\]": 11, "text-xs": 12, "text-sm": 14, "text-base": 16, "text-lg": 18, "text-xl": 20, "text-2xl": 24 };
+const BOARD_CSS = [[1800, 1.25], [2400, 1.6], [3200, 2.1]].map(([w, k]) => `@media (min-width:${w}px){${
+  Object.entries(BOARD_SIZES).map(([c, px]) => `.board .${c}:not(.board-zoom *){font-size:${(px * k).toFixed(1)}px}.board .${c}:not(.board-zoom *):not([class*="leading-"]){line-height:1.35}`).join("")
+}.board .lg\\:text-base{font-size:${16 * k}px !important}.board svg.lucide:not(.board-zoom *){zoom:${k}}.board .board-zoom{zoom:${k}}}`).join("\n");
+
 // Straight-line distance in miles between two {lat,lng} points (null if either missing).
 function milesBetween(a, b) {
   if (!a || !b || a.lat == null || b.lat == null) return null;
@@ -140,7 +150,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Jan02-v115";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Jan02-v116";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -1738,11 +1748,11 @@ function FleetMap({ trucks }) {
 }
 
 // A position older than ~45s means the poller hasn't refreshed it recently.
-function isStale(updatedAt) {
+function isStale(updatedAt, maxSec = 45) {
   if (!updatedAt) return true;
   const hasTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(updatedAt);
   const t = new Date(hasTz ? updatedAt : updatedAt + "Z").getTime();
-  return (Date.now() - t) / 1000 > 45;
+  return (Date.now() - t) / 1000 > maxSec;
 }
 
 // How old the mixer probe's last temperature is. The probe posts every few minutes
@@ -1798,9 +1808,46 @@ function loadGoogleMaps() {
   return _gmapsPromise;
 }
 
+// What a truck is doing, boiled down to one color for the board's map and legend.
+const FLEET_STATES = {
+  loading: { label: "Loading", color: "#b7791f", ring: "#fac775" },
+  enroute: { label: "En route", color: "#3b6ff0", ring: "#a9c3ff" },
+  pouring: { label: "On site", color: "#d85a30", ring: "#f5c4b3" },
+  returning: { label: "Returning", color: "#2f9c8a", ring: "#9fe1cb" },
+  yard: { label: "At yard", color: "#6b7280", ring: "#d1d5db" },
+  other: { label: "On the road", color: "#5b6b86", ring: "#b8c4d8" },
+};
+function fleetState(label) {
+  if (label === "Loading") return "loading";
+  if (label === "En route") return "enroute";
+  if (label === "On site" || label === "Pouring" || label === "Washing out") return "pouring";
+  if (label === "Returning") return "returning";
+  if (label === "At yard") return "yard";
+  return "other";
+}
+// "RTS 4554" -> "4554"; names without a number stay as they are.
+const shortTruck = (label) => (/(\d{3,})\s*$/.exec(label || "") || [null, label || ""])[1];
+const boardScale = () => (window.innerWidth >= 2400 ? 1.7 : window.innerWidth >= 1800 ? 1.35 : 1);
+// Round mixer marker as an SVG image: number above, pointer toward the heading,
+// optional line underneath (minutes to the yard). Returns the url plus its size.
+const puckWidth = (text) => Math.max(56, String(text).length * 9 + 18);
+function puckSvg({ text, sub, state, heading, parked, faded }) {
+  const c = FLEET_STATES[state], safe = (v) => String(v).replace(/[<>&"]/g, "");
+  const w = Math.max(44, safe(text).length * 9 + 14), full = puckWidth(text);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${full}" height="96" viewBox="${60 - full / 2} 0 ${full} 96" font-family="Arial,sans-serif" text-anchor="middle"${faded ? ' opacity="0.6"' : ""}>`
+    + `<g transform="translate(60 50) rotate(${parked ? 0 : Math.round((heading || 0) - 90)})" fill="${c.color}" stroke="${c.ring}" stroke-width="2.5" stroke-linejoin="round">`
+    + (parked ? "" : `<path d="M14 -8 L26 0 L14 8 Z" fill="${c.ring}"/>`)
+    + `<circle r="17"/><path d="M-11 -4.5 L2 -7.5 L2 7.5 L-11 4.5 Z" fill="#fff" stroke="none"/><path d="M-7 -6.5 L-4 6.5" stroke="${c.color}" stroke-width="2"/><rect x="4" y="-5.5" width="7" height="11" rx="2" fill="#fff" stroke="none"/></g>`
+    + `<rect x="${60 - w / 2}" y="6" width="${w}" height="20" rx="5" fill="#050a14" stroke="${c.ring}" stroke-opacity="0.6"/><text x="60" y="21" font-size="14" font-weight="700" fill="#fff">${safe(text)}</text>`
+    + (sub ? `<text x="60" y="88" font-size="14" font-weight="700" fill="${c.ring}" stroke="#0c1117" stroke-width="3" paint-order="stroke">${safe(sub)}</text>` : "")
+    + `</svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
 // Real Google map of the fleet. Falls back to the stylized SVG map if Maps JS
 // isn't available (no key, or the Maps JavaScript API isn't enabled yet).
-function GoogleFleetMap({ trucks, sites = [] }) {
+// `puckFor(truck)` -> { state, sub } turns on the round status markers (dispatch board).
+function GoogleFleetMap({ trucks, sites = [], fill = false, puckFor, onTruck }) {   // fill: size to the container (dispatch board) instead of a 340px minimum
   const elRef = useRef(null), mapRef = useRef(null), markersRef = useRef([]);
   const trucksRef = useRef(trucks); trucksRef.current = trucks;
   const sitesRef = useRef(sites); sitesRef.current = sites;
@@ -1809,12 +1856,55 @@ function GoogleFleetMap({ trucks, sites = [] }) {
   const lastFitKeyRef = useRef("");   // which jobs we last framed — refit only when it changes
   const [failed, setFailed] = useState(false);
 
+  const puckRef = useRef(null), onTruckRef = useRef(null);
+  useEffect(() => { puckRef.current = puckFor; onTruckRef.current = onTruck; });
+  const pucksRef = useRef({});   // truck label -> { marker, key }; moved in place so they don't blink every poll
+
+  const drawPucks = (maps) => {
+    const k = boardScale();
+    const located = trucksRef.current.filter((t) => isMixer(t) && t.lat != null && t.lng != null);
+    // Trucks sitting together (the yard, or two at one pour) fan out side by side.
+    const groups = [];
+    for (const t of located) {
+      const g = groups.find((x) => milesBetween(x[0], t) < 0.12);
+      if (g) g.push(t); else groups.push([t]);
+    }
+    const seen = new Set();
+    for (const g of groups) {
+      g.sort((a, b) => a.label.localeCompare(b.label));
+      const atYard = milesBetween(g[0], PLANT) < 0.35;
+      g.forEach((t, i) => {
+        seen.add(t.label);
+        const { state, sub } = puckRef.current(t);
+        const row = Math.floor(i / 4), inRow = Math.min(4, g.length - row * 4);
+        const dx = ((i % 4) - (inRow - 1) / 2) * 52, dy = (atYard ? 48 : 0) + row * 66;
+        const full = puckWidth(shortTruck(t.label));
+        const url = puckSvg({ text: shortTruck(t.label), sub, state, heading: t.heading, parked: state === "yard", faded: isStale(t.updated_at, 600) });
+        const key = `${url}|${dx}|${dy}|${k}`;
+        let p = pucksRef.current[t.label];
+        if (!p) {
+          p = pucksRef.current[t.label] = { marker: new maps.Marker({ map: mapRef.current, title: t.label, zIndex: 10 }), key: "" };
+          p.marker.addListener("click", () => onTruckRef.current && onTruckRef.current(t.label));
+        }
+        p.marker.setPosition({ lat: t.lat, lng: t.lng });
+        p.marker.setZIndex(state === "yard" ? 10 : 20);   // working trucks over parked ones
+        if (p.key !== key) {
+          p.key = key;
+          p.marker.setIcon({ url, scaledSize: new maps.Size(full * k, 96 * k), anchor: new maps.Point((full / 2 - dx) * k, (50 - dy) * k) });
+          p.marker.setShape({ type: "circle", coords: [(full / 2) * k, 50 * k, 24 * k] });   // tap the round part
+        }
+      });
+    }
+    for (const label of Object.keys(pucksRef.current)) if (!seen.has(label)) { pucksRef.current[label].marker.setMap(null); delete pucksRef.current[label]; }
+  };
+
   const drawTrucks = (maps) => {
     if (!mapRef.current) return;
+    if (puckRef.current) drawPucks(maps);
     const colors = truckColorMap(trucksRef.current);
     markersRef.current.forEach((m) => m.setMap(null));
     markersRef.current = trucksRef.current
-      .filter((t) => t.lat != null && t.lng != null)
+      .filter((t) => t.lat != null && t.lng != null && !(puckRef.current && isMixer(t)))
       .map((t) => new maps.Marker({
         position: { lat: t.lat, lng: t.lng }, map: mapRef.current, title: isMixer(t) ? t.label : `${t.label} — aggregate hauler`,
         icon: isMixer(t)
@@ -1839,7 +1929,7 @@ function GoogleFleetMap({ trucks, sites = [] }) {
     const b = new maps.LatLngBounds();
     b.extend({ lat: PLANT.lat, lng: PLANT.lng });
     located.forEach((s) => b.extend(geocodeRef.current[s.site]));
-    mapRef.current.fitBounds(b, 70);   // 70px padding around the markers
+    mapRef.current.fitBounds(b, puckRef.current ? Math.min(110, Math.round((elRef.current?.clientHeight || 700) * 0.16)) : 70);   // 70px padding around the markers
   };
 
   // A dot at each job site (geocoded from the order's address) so staff can eyeball
@@ -1917,7 +2007,7 @@ function GoogleFleetMap({ trucks, sites = [] }) {
   }, [sites]);
 
   if (failed || !GOOGLE_PLACES_KEY) return <FleetMap trucks={trucks} />;
-  return <div ref={elRef} className="w-full h-full rounded-2xl" style={{ minHeight: 340, background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.06)" }} />;
+  return <div ref={elRef} className="w-full h-full rounded-2xl" style={{ minHeight: fill ? 0 : 340, background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.06)" }} />;
 }
 
 // Real Google map for the CUSTOMER track screen: the yard, the live delivery
@@ -2047,7 +2137,7 @@ function WeatherBar() {
           const p = periods[i];
           if (!p.isDaytime) continue;
           const night = periods[i + 1] && !periods[i + 1].isDaytime ? periods[i + 1] : null;
-          days.push({ name: p.name, hi: p.temperature, lo: night ? night.temperature : null, text: p.shortForecast, day: true });
+          days.push({ name: p.name, hi: p.temperature, lo: night ? night.temperature : null, text: p.shortForecast, day: true, rain: Math.max(p.probabilityOfPrecipitation?.value || 0, night?.probabilityOfPrecipitation?.value || 0) });
         }
         const op = obs?.properties;
         const curF = op && op.temperature?.value != null ? Math.round(op.temperature.value * 9 / 5 + 32) : null;
@@ -2081,10 +2171,10 @@ function WeatherBar() {
       </div>
       {/* forecast — next 3 days, compact */}
       <div className="flex items-center gap-4">
-        {wx.days.slice(0, 3).map((d) => {
+        {wx.days.slice(0, 3).map((d, i) => {
           const ic = wxIcon(d.text, true);
           return (
-            <div key={d.name} className="flex items-center gap-1.5 shrink-0" title={d.text}>
+            <div key={d.name} className={`${i === 0 ? "flex" : "hidden 2xl:flex"} items-center gap-1.5 shrink-0`} title={`${d.text}${d.rain ? ` · ${d.rain}% chance of rain` : ""}`}>
               <span className="text-white/45 text-xs font-semibold" style={{ fontFamily: C.body }}>{shortDay(d.name)}</span>
               <ic.Icon size={20} color={ic.color} strokeWidth={1.75} />
               <span className="text-white text-sm font-bold" style={{ fontFamily: C.cond }}>{d.hi}°</span>
@@ -2420,6 +2510,13 @@ function LoadQtyInput({ qty, disabled, style, onSave }) {
   );
 }
 
+// Minutes a truck was (or has been) on site. Timestamps are UTC, with or without a Z.
+function onsiteMinutes(onsiteAt, departedAt) {
+  if (!onsiteAt) return 0;
+  const ms = (iso) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z").getTime();
+  return Math.max(0, Math.round(((departedAt ? ms(departedAt) : Date.now()) - ms(onsiteAt)) / 60000));
+}
+
 // Live "time on site" pill. Ticks while the truck is on site (onsiteAt set, no
 // departedAt), then freezes at the total once it leaves. Timestamps are UTC ISO.
 function OnSiteTime({ onsiteAt, departedAt, prefix = "On site" }) {
@@ -2431,9 +2528,7 @@ function OnSiteTime({ onsiteAt, departedAt, prefix = "On site" }) {
     return () => clearInterval(id);
   }, [live]);
   if (!onsiteAt) return null;
-  const start = new Date(onsiteAt).getTime();
-  const end = departedAt ? new Date(departedAt).getTime() : Date.now();
-  const mins = Math.max(0, Math.round((end - start) / 60000));
+  const mins = onsiteMinutes(onsiteAt, departedAt);
   const dur = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
   // Actual arrival/leave clock times, pinned to US Central regardless of device.
   const ct = (iso) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z").toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" });
@@ -2499,7 +2594,7 @@ function LoadsPanel({ o, trucks, onEdited }) {
   const setStatus = (status) => wrap("status", () => setOrderStatus(o.ref, status));
   const ordMeta = STATUS_META[o.status] || STATUS_META.scheduled;
   return (
-    <div className="mt-2 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+    <div className="board-zoom mt-2 pt-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
       {/* Overall pour status — a pour rolls up its loads, but staff still need to
           set the order's own stage (e.g. step it back to Scheduled). The per-load
           rows below track each truck separately. */}
@@ -2529,7 +2624,7 @@ function LoadsPanel({ o, trucks, onEdited }) {
         const dot = ld.truck && ld.truck !== "—" ? colors[ld.truck] : "rgba(255,255,255,0.2)";
         return (
           <div key={ld.seq} className="mb-1.5">
-            <div className="grid gap-1.5 items-center" style={{ gridTemplateColumns: "26px 44px minmax(0,82px) minmax(0,82px) minmax(0,1fr) 18px", maxWidth: 460 }}>
+            <div className="grid gap-1.5 items-center grid-cols-[26px_36px_minmax(84px,92px)_minmax(0,76px)_minmax(64px,1fr)_18px] lg:grid-cols-[26px_36px_minmax(0,92px)_minmax(0,76px)_minmax(0,1fr)_18px] xl:grid-cols-[26px_36px_minmax(84px,92px)_minmax(0,76px)_minmax(64px,1fr)_18px]" style={{ maxWidth: 460 }}>
               <span className="text-xs flex items-center gap-1" style={{ color: "#fff", fontFamily: C.body }}>
                 <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: dot }} />
                 #{ld.seq}
@@ -2661,12 +2756,12 @@ function OrderRow({ o, trucks, onStatus, onAssign, onCancel, onEdited, onCreated
   };
 
   return (
-    <div className="rounded-xl p-3 mb-2" style={{ background: clash ? "rgba(245,165,36,0.10)" : (o.status === "requested" ? ORANGE + "1f" : NAVY), border: `1px solid ${clash ? WARN : (o.status === "requested" ? ORANGE : "rgba(255,255,255,0.06)")}`, borderLeft: clash ? `4px solid ${WARN}` : (o.status === "requested" ? `4px solid ${ORANGE}` : (o.prepay_required ? "3px solid #6aa9ff" : undefined)) }}>
+    <div data-order={o.ref} className="rounded-xl p-3 mb-2" style={{ background: clash ? "rgba(245,165,36,0.10)" : (o.status === "requested" ? ORANGE + "1f" : NAVY), border: `1px solid ${clash ? WARN : (o.status === "requested" ? ORANGE : "rgba(255,255,255,0.06)")}`, borderLeft: clash ? `4px solid ${WARN}` : (o.status === "requested" ? `4px solid ${ORANGE}` : (o.prepay_required ? "3px solid #6aa9ff" : undefined)) }}>
       {clash && (
         <div className="mb-2.5 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5" style={{ background: "rgba(245,165,36,0.14)", border: `1px solid ${WARN}` }}>
           <AlertTriangle size={13} color={WARN} className="mt-0.5 shrink-0" />
           <span className="text-[11px] font-semibold" style={{ color: WARN, fontFamily: C.body }}>
-            Double-booked — same slot ({o.time}) as {clash.map((c) => `${c.ref} (${c.customer})`).join(", ")}. Call or reschedule.
+            Double-booked — same slot ({fmtClock(o.time)}) as {clash.map((c) => `${c.ref} (${c.customer})`).join(", ")}. Call or reschedule.
           </span>
         </div>
       )}
@@ -2686,7 +2781,12 @@ function OrderRow({ o, trucks, onStatus, onAssign, onCancel, onEdited, onCreated
       {compact ? (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div style={{ fontFamily: C.cond }} className="text-white text-lg font-bold leading-tight truncate">{o.customer}</div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-white text-base font-bold leading-tight whitespace-nowrap" style={{ fontFamily: C.cond }}>{fmtClock(o.time) || "No time set"}</span>
+              {o.status === "requested" && <StatusPill status={o.status} />}
+            </div>
+            <div style={{ fontFamily: C.cond }} className="text-white text-lg font-bold leading-tight break-words">{o.customer}</div>
+            <div className="text-white/50 text-xs truncate" style={{ fontFamily: C.body }} title={[o.project || o.site, o.mix].filter(Boolean).join(" · ")}>{[o.mix, o.project || o.site].filter(Boolean).join(" · ")}</div>
             <button type="button" onClick={() => setExpanded((v) => !v)} className="mt-0.5 text-[11px] font-semibold flex items-center gap-0.5 active:scale-95" style={{ color: ORANGE, fontFamily: C.body }}>
               {expanded ? "Hide details" : "Manage"} <ChevronRight size={11} style={{ transform: expanded ? "rotate(90deg)" : "none", transition: "transform .15s" }} />
             </button>
@@ -2701,9 +2801,14 @@ function OrderRow({ o, trucks, onStatus, onAssign, onCancel, onEdited, onCreated
             {canFinance && o.prepay_required && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: o.prepaid ? GREEN + "22" : "#6aa9ff22", color: o.prepaid ? GREEN : "#6aa9ff", fontFamily: C.body }}>{o.prepaid ? "COD · PAID" : "COD · UNPAID"}</span>}
             {o.has_signature && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-1" style={{ background: GREEN + "22", color: GREEN, fontFamily: C.body }}><CheckCircle2 size={10} /> SIGNED</span>}
             <span className="text-white/30 text-xs">·</span>
-            <span className="text-white/60 text-xs flex items-center gap-1"><Clock size={12} /> {[formatOrderDate(o.when), o.time].filter(Boolean).join(" · ")}</span>
-            <span className="text-white/30 text-xs">·</span>
-            <span className="text-white/60 text-xs flex items-center gap-1"><Truck size={12} /> {o.truck}</span>
+            <span className="text-white/60 text-xs flex items-center gap-1"><Clock size={12} /> {o.when === localToday() ? null : formatOrderDate(o.when)}{o.time && <span className="text-white text-base font-bold leading-none" style={{ fontFamily: C.cond }}>{fmtClock(o.time)}</span>}</span>
+            {(o.status === "scheduled" || o.status === "requested") && o.when === localToday() && (() => {
+              const due = minsUntilDue(o);
+              if (due == null) return null;
+              const c = due < -LATE_AFTER_MIN ? "#ef5350" : due <= 60 ? "#ffb74d" : "#7c8794";
+              return <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap" style={{ background: c + "22", color: c, fontFamily: C.body }}>{due > 0 ? `in ${spanLabel(due)}` : due >= -LATE_AFTER_MIN ? "due now" : `${spanLabel(-due)} late`}</span>;
+            })()}
+            {o.truck && o.truck !== "—" && (<><span className="text-white/30 text-xs">·</span><span className="text-white/60 text-xs flex items-center gap-1"><Truck size={12} /> {o.truck}</span></>)}
             {o.driver && o.driver !== "—" && (<><span className="text-white/30 text-xs">·</span><span className="text-white/60 text-xs flex items-center gap-1"><User size={12} /> {o.driver}</span></>)}
           </div>
           {compact ? (
@@ -2883,10 +2988,10 @@ function OrderRow({ o, trucks, onStatus, onAssign, onCancel, onEdited, onCreated
           </button>
         )}
         <button onClick={() => setShowEdit(true)} disabled={busy} className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg active:scale-95 transition-transform disabled:opacity-50" style={{ color: "#fff", background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body }}>
-          <FileText size={12} /> Edit order
+          <FileText size={12} /> Edit
         </button>
         <button onClick={cancel} disabled={busy} className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg active:scale-95 transition-transform disabled:opacity-50" style={{ color: "#ff8a85", background: "rgba(239,83,80,0.1)", fontFamily: C.body }}>
-          <X size={12} /> Cancel order
+          <X size={12} /> Cancel
         </button>
       </div>
       </>
@@ -2910,6 +3015,144 @@ function OrderRow({ o, trucks, onStatus, onAssign, onCancel, onEdited, onCreated
           onCreated={(no) => { setShowReorder(false); onCreated && onCreated(no); }}
         />
       )}
+    </div>
+  );
+}
+
+// ── Simple dispatch board pieces ─────────────────────────────────────
+// The trucks on an order: its loads, or the order itself when it isn't split.
+function orderTrucks(o) {
+  if ((o.loads || []).length) return o.loads;
+  if (!o.truck || o.truck === "—") return [];
+  return [{ seq: null, truck: o.truck, driver: o.driver, qty: o.qty, status: o.status, onsite_at: o.onsite_at, departed_at: o.departed_at, has_batch_ticket: o.has_batch_ticket }];
+}
+const LOADED_STATUS = ["batched", "enroute", "onsite", "pouring", "washout", "returning", "complete"];
+const ticketsMissing = (o) => orderTrucks(o).filter((l) => LOADED_STATUS.includes(l.status) && !l.has_batch_ticket).length;
+
+// One truck's time on site. Green inside the free time, red once standby can be
+// charged (minutes over), gray for customers who don't pay standby.
+function SiteClock({ load, freeMin, exempt }) {
+  if (!load.onsite_at) return null;
+  const mins = onsiteMinutes(load.onsite_at, load.departed_at), live = !load.departed_at;
+  const over = freeMin != null && !exempt ? mins - freeMin : 0;
+  const c = over > 0 ? "#ff7b72" : live ? GREEN : "#9aa5b1";
+  return (
+    <span className="inline-flex items-center gap-1.5 text-sm font-semibold rounded-md px-2 py-0.5 sm:whitespace-nowrap" style={{ background: c + "1f", color: c, fontFamily: C.body }}
+      title={`${load.truck}: ${live ? "on site now" : "total time on site"}${freeMin != null ? exempt ? " · no standby charge for this customer" : ` · ${spanLabel(freeMin)} free` : ""}`}>
+      <Clock size={13} className="shrink-0" />{shortTruck(load.truck)} {live ? "" : "was "}on site {spanLabel(mins)}{over > 0 ? ` · ${spanLabel(over)} to charge` : ""}
+    </span>
+  );
+}
+
+// One order on the board. Tap the line for everything; the Ticket button is its own tap.
+function BoardRow({ o, tone, note, onOpen, onTicket, freeMin, exempt, dim }) {
+  const clocks = orderTrucks(o).filter((l) => l.onsite_at && (!l.departed_at || (freeMin != null && !exempt && onsiteMinutes(l.onsite_at, l.departed_at) > freeMin)));
+  const missing = ticketsMissing(o), done = parseFloat(o.yards_loaded) || 0;
+  return (
+    <div className="flex items-stretch mb-1.5" style={{ background: tone ? tone + "1f" : NAVY, borderLeft: `5px solid ${tone || "#3a4757"}`, opacity: dim ? 0.75 : 1 }}>
+      <button onClick={() => onOpen(o.ref)} className="flex-1 min-w-0 text-left px-3 py-2 active:opacity-70">
+        <div className="flex items-baseline gap-3">
+          <span className="text-white text-lg font-bold whitespace-nowrap shrink-0 sm:w-[4.9em]" style={{ fontFamily: C.cond }}>{fmtClock(o.time) || "No time"}</span>
+          <span className="text-white text-lg font-semibold truncate flex-1 min-w-0" style={{ fontFamily: C.cond }}>{o.customer}</span>
+          <span className="text-white text-lg font-bold whitespace-nowrap shrink-0" style={{ fontFamily: C.cond }}>{o.status === "scheduled" || o.status === "requested" ? "" : <>{fmtYards(done)}<span className="text-white/50"> / </span></>}{fmtYards(parseYards(o.qty))} <span className="text-white/50 text-sm font-semibold">yd</span></span>
+        </div>
+        <div className="flex items-baseline gap-3 mt-0.5">
+          <span className="text-sm truncate flex-1 min-w-0" style={{ color: "rgba(255,255,255,0.6)", fontFamily: C.body }}>{[o.mix, o.project || o.site].filter(Boolean).join(" · ")}</span>
+          <span className="text-sm font-bold whitespace-nowrap shrink-0" style={{ color: tone || "rgba(255,255,255,0.6)", fontFamily: C.body }}>{note}</span>
+        </div>
+        {clocks.length > 0 && <div className="flex flex-wrap gap-1.5 mt-1.5">{clocks.map((l) => <SiteClock key={l.seq ?? "o"} load={l} freeMin={freeMin} exempt={exempt} />)}</div>}
+      </button>
+      {onTicket && (
+        <button onClick={() => onTicket(o.ref)} className="shrink-0 w-[4.6em] sm:w-[5.6em] flex flex-col items-center justify-center gap-0.5 text-sm font-bold active:scale-95 transition-transform" style={{ borderLeft: "1px solid rgba(255,255,255,0.1)", color: missing ? "#ffb74d" : "rgba(255,255,255,0.7)", fontFamily: C.body }} title={missing ? `${missing} load${missing > 1 ? "s" : ""} still need a batch ticket` : "Batch tickets"}>
+          <UploadCloud size={18} />{missing ? `${missing} ticket${missing > 1 ? "s" : ""}` : "Ticket"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Batch tickets for one order: a big button per truck that takes a photo or PDF.
+// A truck that isn't on the order yet can be added here with its ticket.
+function ConfirmOrderButton({ onConfirm }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const go = async () => { setBusy(true); setErr(""); try { await onConfirm(); } catch (e) { setErr(e.message || "Couldn't confirm"); } finally { setBusy(false); } };
+  return (
+    <div className="mb-2">
+      <button onClick={go} disabled={busy} className="w-full rounded-xl py-3 text-base font-bold flex items-center justify-center gap-2 active:scale-95 disabled:opacity-50" style={{ background: "#6aa9ff", color: NAVY_DEEP, fontFamily: C.body }}>{busy ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={17} />} Confirm this order</button>
+      {err && <div className="text-sm mt-1" style={{ color: "#ff8a85", fontFamily: C.body }}>{err}</div>}
+    </div>
+  );
+}
+function TicketModal({ o, trucks, onEdited, onClose }) {
+  const fileRef = useRef(null), target = useRef(null);
+  const [busy, setBusy] = useState(null), [err, setErr] = useState("");
+  const [adding, setAdding] = useState((o.loads || []).length === 0 && o.is_pour);
+  const [truck, setTruck] = useState("—"), [qty, setQty] = useState("10");
+  const rows = orderTrucks(o).filter((l) => l.seq != null || !o.is_pour);
+  const pick = (t) => { target.current = t; setErr(""); fileRef.current?.click(); };
+  const onFile = async (e) => {
+    const file = e.target.files?.[0], t = target.current; e.target.value = "";
+    if (!file || !t) return;
+    setBusy(t.key); setErr("");
+    try {
+      let seq = t.seq;
+      if (t.key === "new") {
+        const before = new Set((o.loads || []).map((l) => l.seq));
+        const updated = await addLoad(o.ref, { truck, driver: null, qty: qty.trim() });
+        onEdited(updated);
+        seq = (updated.loads || []).find((l) => !before.has(l.seq))?.seq;
+        if (seq == null) throw new Error("The load was added, but I couldn't match the ticket to it. Pick it from the list and try again.");
+        setAdding(false); setTruck("—"); setQty("10");
+      }
+      onEdited(seq == null ? await uploadBatchTicket(o.ref, file) : await uploadLoadBatchTicket(o.ref, seq, file));
+    } catch (ex) { setErr(ex.message || "Upload failed"); }
+    finally { setBusy(null); }
+  };
+  const inSt = { background: NAVY_DEEP, color: "#fff", border: "1px solid rgba(255,255,255,0.18)", fontFamily: C.body };
+  const ready = truck !== "—" && Number(qty) > 0;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={busy ? undefined : onClose}>
+      <div className="w-full max-w-lg max-h-[92vh] rounded-2xl overflow-hidden flex flex-col" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)", fontFamily: C.body }} onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-3 flex items-center justify-between gap-3 shrink-0" style={{ background: ORANGE, color: NAVY_DEEP }}>
+          <div className="min-w-0"><div className="text-lg font-bold truncate" style={{ fontFamily: C.cond }}>Batch tickets · {o.customer}</div><div className="text-xs font-semibold opacity-75">{o.ref} · {[formatOrderDate(o.when), fmtClock(o.time)].filter(Boolean).join(" ")}</div></div>
+          <button onClick={onClose} disabled={!!busy} aria-label="Close" className="p-1.5 rounded-full shrink-0" style={{ background: NAVY_DEEP }}><X size={16} color={ORANGE} /></button>
+        </div>
+        <div className="p-4 overflow-y-auto">
+          <input ref={fileRef} type="file" accept="application/pdf,.pdf,image/*,.jpg,.jpeg,.png,.heic" onChange={onFile} className="hidden" />
+          {rows.map((l) => {
+            const key = l.seq ?? "order", up = busy === key;
+            return (
+              <div key={key} className="flex items-center gap-3 py-2.5" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+                <div className="flex-1 min-w-0">
+                  <div className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>{l.truck && l.truck !== "—" ? l.truck : "No truck yet"}</div>
+                  <div className="text-white/55 text-xs">{l.seq != null ? `Load ${l.seq} · ` : ""}{fmtYards(parseYards(String(l.qty ?? "")))} yd · {STATUS_META[l.status]?.label || l.status}</div>
+                </div>
+                {l.has_batch_ticket && <button onClick={() => (l.seq == null ? openBatchTicket(o.ref) : openLoadBatchTicket(o.ref, l.seq)).catch((e) => setErr(e.message))} className="flex items-center gap-1.5 text-sm font-bold px-3 py-2.5 rounded-lg active:scale-95" style={{ color: GREEN, background: GREEN + "1a", border: `1px solid ${GREEN}55` }}><CheckCircle2 size={15} /> View</button>}
+                <button onClick={() => { if (!l.has_batch_ticket || window.confirm(`${l.truck} already has a batch ticket. Replace it with a new one?`)) pick({ key, seq: l.seq }); }} disabled={!!busy} className="flex items-center gap-1.5 text-sm font-bold px-3.5 py-2.5 rounded-lg active:scale-95 disabled:opacity-50" style={l.has_batch_ticket ? { color: "rgba(255,255,255,0.7)", background: NAVY, border: "1px solid rgba(255,255,255,0.15)" } : { background: ORANGE, color: NAVY_DEEP }}>
+                  {up ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : l.has_batch_ticket ? "Replace" : <><Camera size={15} /> Add ticket</>}
+                </button>
+              </div>
+            );
+          })}
+          {o.is_pour && (adding ? (
+            <div className="mt-3 rounded-xl p-3" style={{ background: NAVY }}>
+              <div className="text-white text-sm font-bold mb-2">{rows.length ? "Another truck" : "Which truck is this ticket for?"}</div>
+              <div className="flex gap-2">
+                <label className="flex-1 min-w-0 text-xs text-white/55">Truck
+                  <select value={truck} onChange={(e) => setTruck(e.target.value)} className="mt-1 w-full rounded-lg px-2.5 py-2.5 text-sm outline-none" style={inSt}><option value="—">Pick a truck</option>{mixerTrucks(trucks).map((t) => <option key={t.label} value={t.label}>{t.label}</option>)}</select>
+                </label>
+                <label className="w-24 text-xs text-white/55">Yards
+                  <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="decimal" className="mt-1 w-full rounded-lg px-2.5 py-2.5 text-sm outline-none" style={inSt} />
+                </label>
+              </div>
+              <button onClick={() => (ready ? pick({ key: "new" }) : setErr(truck === "—" ? "Pick the truck first." : "Enter the yards on the ticket."))} disabled={!!busy} className="w-full mt-3 flex items-center justify-center gap-1.5 text-sm font-bold py-3 rounded-lg active:scale-95 disabled:opacity-50" style={{ background: ORANGE, color: NAVY_DEEP }}>{busy === "new" ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <><Camera size={15} /> Add truck and ticket</>}</button>
+            </div>
+          ) : (
+            <button onClick={() => setAdding(true)} className="w-full mt-3 flex items-center justify-center gap-1.5 text-sm font-bold py-2.5 rounded-lg active:scale-95" style={{ color: ORANGE, border: `1px solid ${ORANGE}66` }}><Plus size={15} /> Another truck</button>
+          ))}
+          {err && <div className="mt-3 rounded-lg px-3 py-2 text-sm" style={{ background: "rgba(239,83,80,0.12)", border: "1px solid rgba(239,83,80,0.4)", color: "#ff8a85" }}>{err}</div>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -7441,6 +7684,24 @@ function orderDay(when, today) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s > today ? "upcoming" : "today";
   return "today";
 }
+// "14:30" -> "2:30 PM". Anything that isn't HH:MM comes back untouched.
+function fmtClock(time) {
+  const m = /^(\d{1,2}):(\d{2})/.exec((time || "").trim());
+  if (!m || /[ap]m/i.test(time)) return time || "";
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+// Minutes from now until an order is due (negative = past due); null without a
+// real date and time.
+function minsUntilDue(o) {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(o.when || "") && /^\d{1,2}:\d{2}$/.test((o.time || "").trim())
+    ? new Date(`${o.when}T${o.time.trim().padStart(5, "0")}:00`) : null;
+  return d && !isNaN(d) ? Math.round((d.getTime() - Date.now()) / 60000) : null;
+}
+const spanLabel = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ""}`);
+// Has anyone put a truck on it — on the order itself or on any of its loads?
+const hasTruck = (o) => (o.truck && o.truck !== "—") || (o.loads || []).some((l) => l.truck && l.truck !== "—");
+const LATE_AFTER_MIN = 10;   // minutes past the order time before it reads as late
 // Sort a day's orders by scheduled time, earliest first. Times are "HH:MM"
 // (24-hour, from the time picker) so a string compare is chronological; orders
 // with no time set sort to the bottom.
@@ -8519,8 +8780,15 @@ function DispatchApp({ email, role, onLogout }) {
   const [showPlant, setShowPlant] = useState(false);   // daily batch-plant operator checklist modal
   const [showMessages, setShowMessages] = useState(false);   // dispatch ↔ driver chat modal
   const [msgUnread, setMsgUnread] = useState(0);   // total unread driver→dispatch messages
-  const [mobileTab, setMobileTab] = useState("now");   // phone widths: which board panel fills the screen ("now" = at-a-glance overview)
-  const [showMobileMap, setShowMobileMap] = useState(false);   // phone: the fleet map is folded into the Now tab behind a toggle
+  const [openRef, setOpenRef] = useState(null);       // order opened from the board (all its controls)
+  const [ticketFor, setTicketFor] = useState(null);   // order whose batch tickets are open
+  const [openTruck, setOpenTruck] = useState(null);   // truck tapped on the map
+  const [showWeather, setShowWeather] = useState(false);
+  const [standby, setStandby] = useState(null);       // free minutes on site + customers who don't pay standby, from the price sheet
+  useEffect(() => {
+    // Logins without price-sheet access just see the plain on-site clock.
+    getPriceSheet().then((p) => setStandby({ freeMin: Math.round((Number(p.standby_free_hours) || 0) * 60), rate: Number(p.standby_per_hour) || 0, exempt: (p.standby_exempt_customers || []).map((c) => (c || "").trim().toLowerCase()) })).catch(() => {});
+  }, []);
   const [showMore, setShowMore] = useState(false);   // phone widths: overflow menu for admin-only actions
   const [, forceTick] = useState(0);   // keep "Xm ago" / staleness labels ticking
   const [alerts, setAlerts] = useState([]);   // new customer order requests to flag
@@ -8575,7 +8843,9 @@ function DispatchApp({ email, role, onLogout }) {
   // So: ANY interaction anywhere re-arms the chime (no need to hunt for a button), and
   // we also retry resuming whenever the tab regains focus (e.g. phone unlocked).
   useEffect(() => {
-    const arm = () => { unlockAudio(); setSoundOn(true); };
+    // The sound banner hides once armed, which moves the whole board up. Wait until
+    // the tap that armed it has finished, or that first tap lands on the wrong thing.
+    const arm = () => { unlockAudio(); setTimeout(() => setSoundOn(true), 400); };
     const evs = ["pointerdown", "keydown", "touchstart"];
     evs.forEach((e) => window.addEventListener(e, arm));
     const onVisible = () => { if (document.visibilityState === "visible") unlockAudio(); };
@@ -8591,6 +8861,9 @@ function DispatchApp({ email, role, onLogout }) {
   // Detect new customer-placed ("requested") orders between polls → chime + notify.
   useEffect(() => {
     const requested = orders.filter((o) => o.status === "requested");
+    // Confirmed or cancelled since: stop sounding the alarm for it.
+    const open = new Set(requested.map((o) => o.ref));
+    setAlerts((prev) => (prev.every((a) => open.has(a.ref)) ? prev : prev.filter((a) => open.has(a.ref))));
     if (seenReq.current === null) { seenReq.current = new Set(requested.map((o) => o.ref)); return; }
     const fresh = requested.filter((o) => !seenReq.current.has(o.ref));
     if (fresh.length) {
@@ -8704,7 +8977,6 @@ function DispatchApp({ email, role, onLogout }) {
   // Customer-placed requests waiting for dispatch to confirm — the first thing the
   // phone "Now" view surfaces. They still live in Today/Upcoming by date.
   const requestedOrders = activeOrders.filter((o) => o.status === "requested").sort((a, b) => String(a.when).localeCompare(String(b.when)) || byTimeAsc(a, b));
-  const movingTrucks = trucks.filter((t) => t.lat != null && !isStale(t.updated_at)).length;
 
   // Each truck's status, derived from the order it's assigned to. (Later, GPS
   // geofences for the yard / job site will drive At yard vs On site automatically.)
@@ -8735,7 +9007,10 @@ function DispatchApp({ email, role, onLogout }) {
     // No live stage on any order or load for this truck. Don't assume "At yard" —
     // the dispatcher may not have moved the load off Scheduled. Read the GPS: at
     // the plant, at a live job's site (learned pin), parked elsewhere, or moving.
-    if (t.lat == null || t.lng == null || isStale(t.updated_at)) return { label: "At yard", color: "#7c8794" };
+    // No position at all, or one the poller stopped refreshing: say so rather than
+    // claim the truck is in the yard and free to load.
+    if (t.lat == null || t.lng == null) return { label: "No GPS", color: "#7c8794" };
+    if (isStale(t.updated_at, 600)) return { label: "GPS stale", color: "#7c8794" };
     const here = { lat: t.lat, lng: t.lng };
     const yardMi = milesBetween(here, PLANT);
     if (yardMi != null && yardMi < 0.35) return { label: "At yard", color: "#7c8794" };
@@ -8746,26 +9021,7 @@ function DispatchApp({ email, role, onLogout }) {
     return { label: "On the road", color: ORANGE_HOT, byGps: true };
   };
   const cardStatus = (t) => (isMixer(t) ? truckStatus(t) : haulerStatus(t));
-  // Fleet cards are mixers only. Aggregate haulers (rock/sand) never carry a
-  // pour, so each one gets a slim purple line under the cards instead of a card
-  // in among the mixers: where it is, and what it has hauled today.
   const fleetMixers = mixerTrucks(trucks);
-  const fleetHaulers = (trucks || []).filter((t) => !isMixer(t));
-  const haulerLine = (t) => {
-    const s = haulerStatus(t);
-    const a = t.agg_today;
-    const hauled = a && a.loads > 0
-      ? `Today: ${a.loads} load${a.loads === 1 ? "" : "s"} · ${Number(a.tons).toLocaleString(undefined, { maximumFractionDigits: 1 })} t${a.last_material ? ` ${a.last_material}` : ""}${a.last_pit ? ` from ${a.last_pit}` : ""}`
-      : "No loads yet today";
-    return (
-      <div key={t.label} className="flex items-center gap-2 rounded-md px-2 py-1 min-w-0" style={{ background: AGG_COLOR + "12", border: `1px solid ${AGG_COLOR}33` }}>
-        <span className="text-xs font-bold shrink-0" style={{ color: AGG_COLOR, fontFamily: C.cond }}>▲ {t.label}</span>
-        <AggregateBadge />
-        <span className="text-xs truncate" style={{ color: "rgba(255,255,255,0.65)", fontFamily: C.body }}>{hauled}{t.notes ? ` · ${t.notes}` : ""}</span>
-        <span className="ml-auto shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full" style={{ background: s.color + "22", color: s.color, fontFamily: C.body }}>{s.label}</span>
-      </div>
-    );
-  };
 
   // One fleet card (truck, status, job, yard ETA, mixer probe) — the map panel and
   // the phone "Now" view both render these.
@@ -8777,11 +9033,11 @@ function DispatchApp({ email, role, onLogout }) {
     const yardMi = s.label === "Returning" && t.lat != null ? milesBetween({ lat: t.lat, lng: t.lng }, PLANT) : null;
     const yardEta = yardMi != null ? Math.max(1, Math.round((yardMi * 1.3) / 30 * 60)) : null;
     return (
-      <div key={t.label} className="flex items-center justify-between rounded-lg px-2.5 py-1" style={{ background: NAVY, border: `1px solid ${tColor}55`, borderLeft: `4px solid ${tColor}` }}>
+      <div key={t.label} className="flex items-center justify-between flex-wrap xl:flex-nowrap gap-x-2 rounded-lg px-2.5 py-1" style={{ background: NAVY, border: `1px solid ${tColor}55`, borderLeft: `4px solid ${tColor}` }}>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Truck size={14} color={tColor} />
-            <span className="text-white text-sm font-semibold truncate" style={{ fontFamily: C.cond }}>{t.label}</span>
+            <Truck size={14} color={tColor} className="shrink-0" />
+            <span className="text-white text-sm font-semibold whitespace-nowrap" style={{ fontFamily: C.cond }}>{t.label}</span>
             {!isMixer(t) && <AggregateBadge />}
           </div>
           {s.job ? (
@@ -8797,7 +9053,7 @@ function DispatchApp({ email, role, onLogout }) {
           )}
           {yardEta != null && (
             <div className="text-xs mt-0.5 flex items-center gap-1" style={{ color: "#4da3ff", fontFamily: C.body }}>
-              <Navigation size={11} /> Back to yard · ~{yardEta} min
+              <Navigation size={11} className="shrink-0" /> <span className="whitespace-nowrap">Yard in ~{yardEta} min</span>
             </div>
           )}
           {t.mixer_temp_f != null && (() => {
@@ -8843,7 +9099,6 @@ function DispatchApp({ email, role, onLogout }) {
   const todayYards = todayOrders.reduce((sum, o) => sum + parseYards(o.qty), 0);
   // Live pour progress: how many yards have actually been produced (batched into
   // trucks) so far vs the ordered total, across every live pour.
-  const pourProducedYards = currentPours.reduce((sum, o) => sum + (parseFloat(o.yards_loaded) || 0), 0);
   const pourTotalYards = currentPours.reduce((sum, o) => sum + parseYards(o.qty), 0);
   // Yards poured today = completed orders scheduled for today.
   // Poured today = actual yards delivered: for a pour that's the sum of its loads
@@ -8877,6 +9132,7 @@ function DispatchApp({ email, role, onLogout }) {
     { key: "water", label: "Plant water", icon: Droplets, onClick: () => setShowWater(true) },
     { key: "plant", label: "Plant check", icon: ClipboardCheck, onClick: () => setShowPlant(true) },
     { key: "docs", label: "Knowledge", icon: BookOpen, onClick: () => setShowDocs(true) },
+    { key: "weather", label: "Weather", icon: CloudSun, onClick: () => setShowWeather(true) },
     { key: "cal", label: "Calendar", icon: CalendarDays, onClick: () => setShowCal(true) },
     { key: "past", label: "Past orders", icon: Inbox, onClick: () => setShowPast(true) },
     { key: "trucks", label: "Trucks", icon: Truck, onClick: () => setShowTrucks(true) },
@@ -8886,12 +9142,42 @@ function DispatchApp({ email, role, onLogout }) {
     { key: "logout", label: "Log out", icon: LogOut, onClick: onLogout },
   ].filter(Boolean);
 
-  const mobileTabs = [
-    { key: "now", label: "Now", icon: Activity, count: requestedOrders.length || null },
-    { key: "pours", label: "Pours", icon: Droplets, count: currentPours.length },
-    { key: "today", label: "Today", icon: Package, count: todayOrders.length },
-    { key: "upcoming", label: "Upcoming", short: "Next", icon: CalendarPlus, count: upcomingOrders.length },
-  ];
+  // ── the board ──
+  const boardTrucks = fleetMixers.map((t) => ({ t, label: truckStatus(t).label }));
+  const noGps = boardTrucks.filter((x) => x.t.lat == null).map((x) => shortTruck(x.t.label));
+  const stateCounts = {};
+  for (const x of boardTrucks) if (x.t.lat != null) stateCounts[fleetState(x.label)] = (stateCounts[fleetState(x.label)] || 0) + 1;
+  const etaOf = Object.fromEntries(returningTrucks.map((t) => [t.label, t.eta]));
+  const puckFor = (t) => { const state = fleetState(truckStatus(t).label); return { state, sub: state === "returning" && etaOf[t.label] != null ? `${etaOf[t.label]} min` : "" }; };
+  const freeMin = standby && standby.rate > 0 ? standby.freeMin : null;
+  const isExempt = (o) => !!standby && standby.exempt.includes((o.customer || "").trim().toLowerCase());
+  // What one line says on the right, and its color: blue = confirm, red = late,
+  // orange = no truck or double-booked, green = going.
+  const rowState = (o) => {
+    const due = minsUntilDue(o), names = [...new Set(orderTrucks(o).map((l) => l.truck).filter((v) => v && v !== "—"))];
+    const who = names.length === 0 ? "No truck" : names.length <= 2 ? names.map(shortTruck).join(", ") : `${names.length} trucks`;
+    if (o.status === "requested") return { tone: "#6aa9ff", note: "New · tap to confirm" };
+    if (o.status !== "scheduled") return { tone: GREEN, note: o.arrival_pending ? "At the site?" : who };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(o.when || "") && o.when < today) return { tone: "#ff7b72", note: `Still open from ${formatOrderDate(o.when)}` };
+    if (due != null && due < -LATE_AFTER_MIN) return { tone: "#ff7b72", note: `${spanLabel(-due)} late` };
+    if (o.clash && o.clash.length) return { tone: WARN, note: `Double-booked · ${who}` };
+    if (!hasTruck(o)) return { tone: o.when === today ? "#ffb74d" : null, note: "No truck" };
+    return { tone: null, note: who };
+  };
+  const laterRequests = requestedOrders.filter((o) => orderDay(o.when, today) === "upcoming");
+  const doneToday = allCompleted.filter((o) => o.when === today).sort(byTimeAsc);
+  const openOrder = openRef ? annotated.find((o) => o.ref === openRef) : null;
+  const ticketOrder = ticketFor ? annotated.find((o) => o.ref === ticketFor) : null;
+  const truckRow = openTruck ? trucks.find((t) => t.label === openTruck) : null;
+  const truckJob = truckRow ? truckStatus(truckRow).job : null;
+  const truckLoad = truckJob ? orderTrucks(truckJob).filter((l) => l.truck === openTruck && LIVE_POUR_STATUS.includes(l.status)).pop() : null;
+  const boardRow = (o, opts = {}) => <BoardRow key={o.ref} o={o} {...rowState(o)} {...opts} onOpen={setOpenRef} onTicket={o.status === "requested" ? null : setTicketFor} freeMin={freeMin} exempt={isExempt(o)} />;
+  const sectionHead = (title, right) => (
+    <div className="flex items-baseline justify-between gap-3 mb-2 mt-1">
+      <span className="text-white text-xl font-bold" style={{ fontFamily: C.cond }}>{title}</span>
+      <span className="text-sm whitespace-nowrap" style={{ color: "rgba(255,255,255,0.6)", fontFamily: C.body }}>{right}</span>
+    </div>
+  );
 
   if (loading) return <Splash label="Loading dispatch…" />;
 
@@ -8899,7 +9185,7 @@ function DispatchApp({ email, role, onLogout }) {
     <FinanceContext.Provider value={canFinance}>
     <DriversContext.Provider value={drivers}>
     <div className="h-screen w-full" style={{ background: "#0c1117" }}>
-      <style>{FONT}</style>
+      <style>{FONT}{BOARD_CSS}</style>
       {showCal && (
         <CalendarModal orders={annotated} trucks={trucks} onStatus={changeStatus} onAssign={assign} onCancel={cancelOrder} onEdited={applyOrder} onCreated={addOrder} onDriver={setDriver} onClose={() => setShowCal(false)} />
       )}
@@ -8938,7 +9224,7 @@ function DispatchApp({ email, role, onLogout }) {
           onCreated={(o) => { setOrders((os) => [o, ...os.filter((x) => x.ref !== o.ref)]); setShowNew(false); }}
         />
       )}
-      <div className="w-full h-full flex flex-col overflow-hidden" style={{ background: NAVY_DEEP, fontFamily: C.body }}>
+      <div className="board w-full h-full flex flex-col overflow-hidden" style={{ background: NAVY_DEEP, fontFamily: C.body }}>
         {/* brand header */}
         <div className="px-5 sm:px-6 pb-2.5 shrink-0" style={{ background: ORANGE, paddingTop: "calc(env(safe-area-inset-top) + 0.625rem)" }}>
           <div className="flex items-center justify-between">
@@ -8969,29 +9255,18 @@ function DispatchApp({ email, role, onLogout }) {
               <Bell size={13} /> Tap anywhere to resume order-alert sound
             </button>
           )}
-          {/* new-order alert banner */}
-          {alerts.length > 0 && (
-            <div className="shrink-0 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3" style={{ background: "#6aa9ff1f", border: "1px solid #6aa9ff" }}>
-              <div className="flex items-center gap-2 min-w-0">
-                <Bell size={17} color="#6aa9ff" />
-                <span className="text-white text-sm font-bold shrink-0" style={{ fontFamily: C.cond }}>{alerts.length} new order request{alerts.length > 1 ? "s" : ""}</span>
-                <span className="text-white/60 text-xs truncate" style={{ fontFamily: C.body }}>{alerts.map((a) => `${a.ref} · ${a.customer} · ${a.qty} ${a.mix}`).join("    ")}</span>
-              </div>
-              <button onClick={() => setAlerts([])} className="shrink-0 text-xs font-bold px-3 py-1.5 rounded-full active:scale-95" style={{ background: "#6aa9ff", color: NAVY_DEEP, fontFamily: C.body }}>Got it</button>
-            </div>
-          )}
           {/* One row at every width: yards poured, plant water, weather, actions. */}
           <div className="flex items-center justify-between shrink-0 gap-2">
-            <div className="flex items-center gap-1.5 lg:gap-2.5 min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 lg:gap-2.5 shrink-0">
               <span className="flex items-center gap-1.5 lg:gap-2 rounded-full px-2.5 lg:px-4 py-2 text-xs lg:text-base whitespace-nowrap" style={{ background: GREEN + "1a", border: `1px solid ${GREEN}55`, fontFamily: C.body }} title="Poured today"><CheckCircle2 size={15} color={GREEN} className="shrink-0" /><span className="hidden lg:inline text-white/55">Poured today</span><span className="font-bold" style={{ color: GREEN }}>{fmtYards(bonusYards ?? completedTodayYards)} CY</span></span>
               <button onClick={() => setShowWater(true)} className="flex items-center gap-1.5 lg:gap-2 rounded-full px-2.5 lg:px-4 py-2 text-xs lg:text-base whitespace-nowrap active:scale-95 transition-transform" style={{ background: NAVY, border: `1px solid ${waterIssues.length ? "#ef5350" : ORANGE}`, fontFamily: C.body }} title={waterIssues.length ? `Plant water: ${waterIssues.join(", ")}` : "Plant water: tank temps, heater, pump and valves"} aria-label="Plant water">
                 <Droplets size={15} color={ORANGE} className="shrink-0" /><span className="hidden lg:inline text-white/55">Water</span>
                 {tankTemp ? <span className="font-bold" style={{ color: tankTemp.color }}>{fmtTempF(tankTemp.temp_f)}</span> : <span className="lg:hidden text-white/55">Water</span>}
-                {waterIssues.length > 0 && <><AlertTriangle size={14} color="#ef5350" className="shrink-0" /><span className="hidden xl:inline text-sm font-semibold" style={{ color: "#ef5350" }}>{waterIssues[0]}{waterIssues.length > 1 ? ` +${waterIssues.length - 1}` : ""}</span></>}
+                {waterIssues.length > 0 && <><AlertTriangle size={14} color="#ef5350" className="shrink-0" /><span className="hidden xl:inline-block max-w-[150px] truncate text-sm font-semibold" style={{ color: "#ef5350" }}>{waterIssues[0]}{waterIssues.length > 1 ? ` +${waterIssues.length - 1}` : ""}</span></>}
               </button>
             </div>
-            <div className="shrink-0 hidden md:flex"><WeatherBar /></div>
-            <div className="flex items-center gap-2 justify-end shrink-0 sm:flex-1 sm:flex-wrap">
+            <div className="hidden lg:block mr-auto ml-2"><DailyGoal chip refreshKey={completedTodayYards} onYards={setBonusYards} /></div>
+            <div className="flex items-center gap-2 justify-end shrink-0">
               <button onClick={() => setShowMessages(true)} className="relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold active:scale-95 transition-transform" style={{ background: NAVY, color: "#fff", border: "1px solid rgba(255,255,255,0.12)", fontFamily: C.body }}>
                 <MessageSquare size={16} color={ORANGE} /><span className="hidden sm:inline">Messages</span>
                 {msgUnread > 0 && <span className="absolute -top-1.5 -right-1.5 text-[11px] font-bold rounded-full px-1.5 py-0.5 leading-none flex items-center justify-center min-w-[18px]" style={{ background: "#ef5350", color: "#fff" }}>{msgUnread}</span>}
@@ -9022,220 +9297,71 @@ function DispatchApp({ email, role, onLogout }) {
           </div>
 
           {/* Daily yardage bonus — the batch plant operator watches this from here. */}
-          <div className="shrink-0 -my-1"><DailyGoal slim refreshKey={completedTodayYards} onYards={setBonusYards} /></div>
+          <div className="lg:hidden shrink-0 -my-1"><DailyGoal slim refreshKey={completedTodayYards} onYards={setBonusYards} /></div>
 
           {err && (
-            <div className="rounded-xl px-3 py-2.5 text-sm mb-4" style={{ background: "rgba(239,83,80,0.12)", border: "1px solid rgba(239,83,80,0.4)", color: "#ff8a85", fontFamily: C.body }}>
+            <div className="rounded-xl px-3 py-2.5 text-sm shrink-0" style={{ background: "rgba(239,83,80,0.12)", border: "1px solid rgba(239,83,80,0.4)", color: "#ff8a85", fontFamily: C.body }}>
               Couldn’t load dispatch data: {err}
             </div>
           )}
 
-          {/* Returning to yard — at-a-glance reload planning. Big ETA per truck, soonest first. */}
-          {returningTrucks.length > 0 && (
-            <div className="mb-3 rounded-xl px-3 py-2 flex items-center gap-3 flex-wrap" style={{ background: "rgba(77,163,255,0.10)", border: "1px solid rgba(77,163,255,0.45)" }}>
-              <span className="flex items-center gap-1.5 text-sm font-bold shrink-0 uppercase tracking-wide" style={{ color: "#4da3ff", fontFamily: C.cond }}>
-                <Navigation size={16} /> Returning to yard
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                {returningTrucks.map((t) => (
-                  <span key={t.label} className="flex items-center gap-2 rounded-lg px-2.5 py-1" style={{ background: NAVY, border: `1px solid ${t.color}66`, borderLeft: `4px solid ${t.color}` }}>
-                    <span className="text-white text-sm font-semibold" style={{ fontFamily: C.cond }}>{t.label}</span>
-                    <span className="text-xl font-bold leading-none" style={{ color: "#4da3ff", fontFamily: C.cond }}>{t.eta != null ? `${t.eta} min` : "—"}</span>
-                  </span>
+          {/* Map beside the orders on a wide screen, above them on a phone. */}
+          <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-3">
+            <div className="shrink-0 h-[38vh] lg:h-auto min-h-0 flex flex-col">
+              <div className="shrink-0 flex items-center gap-x-4 gap-y-1 flex-wrap pb-2 text-sm" style={{ color: "rgba(255,255,255,0.75)", fontFamily: C.body }}>
+                {["loading", "enroute", "pouring", "returning", "yard", "other"].filter((k) => stateCounts[k] || (k !== "loading" && k !== "other")).map((k) => (
+                  <span key={k} className="flex items-center gap-1.5 whitespace-nowrap"><span className="inline-block w-3 h-3 rounded-full" style={{ background: FLEET_STATES[k].color, border: `1px solid ${FLEET_STATES[k].ring}` }} />{FLEET_STATES[k].label} <span className="font-bold text-white">{stateCounts[k] || 0}</span></span>
                 ))}
+                {noGps.length > 0 && <button onClick={() => setShowTrucks(true)} className="whitespace-nowrap" style={{ color: "#ffb74d" }}>No GPS: {noGps.join(", ")}</button>}
               </div>
+              <div className="flex-1 min-h-0 overflow-hidden rounded-xl"><GoogleFleetMap trucks={trucks} sites={mapSites} fill puckFor={puckFor} onTruck={setOpenTruck} /></div>
             </div>
-          )}
-
-          {/* Phone widths: one panel fills the screen at a time instead of four
-              squeezed columns. Desktop ignores this — see `lg:contents` below,
-              which always shows all four regardless of the selected tab. */}
-          <div className="lg:hidden shrink-0 grid grid-cols-4 gap-1.5 sm:flex sm:items-center sm:overflow-x-auto sm:-mx-1 sm:px-1">
-            {mobileTabs.map((t) => (
-              <button
-                key={t.key}
-                onClick={() => setMobileTab(t.key)}
-                className="shrink-0 flex items-center justify-center gap-1 sm:gap-1.5 rounded-full px-1 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold active:scale-95 transition-transform min-w-0"
-                style={mobileTab === t.key
-                  ? { background: ORANGE, color: NAVY_DEEP, fontFamily: C.body }
-                  : { background: NAVY, color: "rgba(255,255,255,0.7)", border: "1px solid rgba(255,255,255,0.12)", fontFamily: C.body }}
-              >
-                <t.icon size={13} className="shrink-0" /><span className="truncate"><span className="sm:hidden">{t.short || t.label}</span><span className="hidden sm:inline">{t.label}</span></span> {t.count != null && <span className="opacity-70"><span className="sm:hidden">{t.count}</span><span className="hidden sm:inline">({t.count})</span></span>}
-              </button>
-            ))}
-          </div>
-
-          {/* main columns — fill the screen; each scrolls inside so the page doesn't.
-              All pours gets the most room (the big continuous pours staff watch
-              load-by-load); Today's is next; the map and Upcoming are reference
-              columns. Completed orders aren't a column — they drop straight into the
-              "Past orders" tab above. */}
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,2.9fr)_minmax(0,1.9fr)_minmax(0,1.4fr)_minmax(0,1fr)] gap-3">
-            {/* Phone / tablet "Now" — the whole day at a glance, most urgent first:
-                order requests waiting on dispatch, live pours, the fleet, today's
-                orders, then what's next. Every row taps through to its full panel.
-                The wide (lg) board shows all four panels at once and never renders this. */}
-            <div className={(mobileTab === "now" ? "contents" : "hidden") + " lg:hidden"}>
-            <Panel fill>
-              {(() => {
-                const pill = (st) => { const m = STATUS_META[st] || { label: st, color: "#7c8794" }; return <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap" style={{ background: m.color + "22", color: m.color, fontFamily: C.body }}>{m.label}</span>; };
-                const head = (Icon, color, label, count, tab) => (
-                  <button onClick={() => setMobileTab(tab)} className="w-full flex items-center gap-2 mb-2 mt-1 active:opacity-70">
-                    <Icon size={15} color={color} />
-                    <span className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>{label}</span>
-                    {count != null && <span className="text-white/40 text-sm" style={{ fontFamily: C.body }}>({count})</span>}
-                    <span className="ml-auto text-xs font-semibold flex items-center" style={{ color: ORANGE, fontFamily: C.body }}>Open <ChevronRight size={14} /></span>
-                  </button>
-                );
-                const orderRow = (o, tab, showProgress = false) => {
-                  const req = parseYards(o.qty); const done = parseFloat(o.yards_loaded) || 0;
-                  return (
-                    <button key={o.ref} onClick={() => setMobileTab(tab)} className="w-full text-left rounded-xl px-3 py-2 mb-1.5 active:scale-[0.99]" style={{ background: NAVY, border: `1px solid ${o.status === "requested" ? "#6aa9ff66" : "rgba(255,255,255,0.08)"}` }}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs truncate min-w-0" style={{ fontFamily: C.body }}><span className="text-sm font-bold" style={{ color: ORANGE, fontFamily: C.cond }}>{o.ref}</span><span className="text-white/55"> · {[formatOrderDate(o.when), o.time].filter(Boolean).join(" ")}</span></span>
-                        {pill(o.status)}
-                      </div>
-                      <div className="text-white text-sm font-semibold truncate" style={{ fontFamily: C.cond }}>{o.project || o.customer}{o.project ? <span className="text-white/50 font-normal"> · {o.customer}</span> : null}</div>
-                      <div className="flex items-center justify-between gap-2 text-xs mt-0.5" style={{ fontFamily: C.body }}>
-                        <span className="text-white/55 truncate">{o.site}</span>
-                        <span className="text-white font-bold whitespace-nowrap">{showProgress ? `${fmtYards(done)} / ${fmtYards(req)} CY` : `${o.qty} CY`}{!showProgress && o.mix ? <span className="text-white/45 font-normal"> · {o.mix}</span> : null}</span>
-                      </div>
-                      {showProgress && req > 0 && (
-                        <div className="h-1.5 rounded-full mt-1.5 overflow-hidden" style={{ background: "rgba(255,255,255,0.1)" }}><div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.round((done / req) * 100))}%`, background: GREEN }} /></div>
-                      )}
-                      {!showProgress && o.status !== "requested" && (() => { const who = [o.truck, o.driver].filter((v) => v && v !== "—"); return <div className="text-xs mt-0.5 truncate" style={{ color: who.length ? "rgba(255,255,255,0.45)" : WARN, fontFamily: C.body }}><Truck size={11} className="inline -mt-0.5" /> {who.length ? who.join(" · ") : "No truck assigned yet"}</div>; })()}
-                    </button>
-                  );
-                };
-                const nextDay = upcomingDays[0];
-                const nextOrders = nextDay ? upcomingByDay[nextDay] : [];
-                return (
-                  <>
-                    {requestedOrders.length > 0 && (
-                      <div className="rounded-xl p-2.5 mb-3" style={{ background: "#6aa9ff14", border: "1px solid #6aa9ff88" }}>
-                        <div className="flex items-center gap-2 mb-1.5"><Bell size={15} color="#6aa9ff" /><span className="text-sm font-bold" style={{ color: "#6aa9ff", fontFamily: C.cond }}>{requestedOrders.length} order request{requestedOrders.length > 1 ? "s" : ""} to confirm</span></div>
-                        {requestedOrders.map((o) => orderRow(o, orderDay(o.when, today) === "today" ? "today" : "upcoming"))}
-                      </div>
-                    )}
-                    {currentPours.length > 0 && (
-                      <>
-                        {head(Droplets, GREEN, "Live pours", currentPours.length, "pours")}
-                        <div className="text-white/50 text-xs mb-1.5 -mt-1" style={{ fontFamily: C.body }}>{fmtYards(pourProducedYards)} / {fmtYards(pourTotalYards)} CY produced</div>
-                        {currentPours.map((o) => orderRow(o, "pours", true))}
-                      </>
-                    )}
-                    <div className="flex items-center gap-2 mb-2 mt-1">
-                      <Truck size={15} color={ORANGE} />
-                      <span className="text-white text-base font-bold" style={{ fontFamily: C.cond }}>Fleet</span>
-                      <span className="text-white/40 text-sm" style={{ fontFamily: C.body }}>({fleetMixers.length})</span>
-                      <button onClick={() => setShowMobileMap((v) => !v)} className="ml-auto text-xs font-semibold flex items-center gap-1 rounded-lg px-2 py-1 active:scale-95" style={{ color: showMobileMap ? NAVY_DEEP : ORANGE, background: showMobileMap ? ORANGE : "transparent", border: `1px solid ${ORANGE}66`, fontFamily: C.body }}><MapPin size={12} /> {showMobileMap ? "Hide map" : "Map"}</button>
-                    </div>
-                    {showMobileMap && <div className="rounded-xl overflow-hidden mb-2" style={{ height: 240 }}><GoogleFleetMap trucks={trucks} sites={mapSites} /></div>}
-                    {fleetMixers.length === 0 ? (
-                      <div className="text-white/40 text-sm text-center py-2 mb-2" style={{ fontFamily: C.body }}>No trucks — add them under “Trucks”.</div>
-                    ) : <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mb-2">{fleetMixers.map(fleetCard)}</div>}
-                    {fleetHaulers.length > 0 && <div className="flex flex-col gap-1 mb-2">{fleetHaulers.map(haulerLine)}</div>}
-                    {head(List, ORANGE, "Today's orders", todayOrders.length, "today")}
-                    {todayOrders.length === 0
-                      ? <div className="text-white/40 text-sm text-center py-2 mb-2 rounded-xl" style={{ background: NAVY, fontFamily: C.body }}>No orders scheduled for today.</div>
-                      : todayOrders.map((o) => orderRow(o, "today"))}
-                    {head(CalendarPlus, ORANGE_HOT, "Next up", upcomingOrders.length, "upcoming")}
-                    {!nextDay
-                      ? <div className="text-white/40 text-sm text-center py-2 mb-2 rounded-xl" style={{ background: NAVY, fontFamily: C.body }}>Nothing scheduled ahead.</div>
-                      : (
-                        <>
-                          <div className="flex items-center justify-between text-xs mb-1.5 -mt-1" style={{ fontFamily: C.body }}>
-                            <span className="text-white font-semibold">{formatOrderDateLong(nextDay)}</span>
-                            <span className="text-white/50">{nextOrders.length} order{nextOrders.length === 1 ? "" : "s"} · <span className="font-bold" style={{ color: ORANGE }}>{fmtYards(nextOrders.reduce((sum, o) => sum + parseYards(o.qty), 0))} CY</span></span>
-                          </div>
-                          {nextOrders.slice(0, 3).map((o) => orderRow(o, "upcoming"))}
-                          {(nextOrders.length > 3 || upcomingDays.length > 1) && <button onClick={() => setMobileTab("upcoming")} className="w-full text-xs font-semibold py-1.5 active:opacity-70" style={{ color: ORANGE, fontFamily: C.body }}>See all upcoming ({upcomingOrders.length})</button>}
-                        </>
-                      )}
-                  </>
-                );
-              })()}
-            </Panel>
-            </div>
-            <div className={(mobileTab === "map" ? "contents" : "hidden") + " lg:contents"}>
-            <Panel fill>
-              <div className="h-full flex flex-col">
-                <div className="flex-1 min-h-0"><GoogleFleetMap trucks={trucks} sites={mapSites} /></div>
-                {/* Fleet cards: two columns so the whole fleet is visible at once without
-                    scrolling — the map above gives up the room. Scrolls only if the fleet
-                    outgrows a bit over half the panel. */}
-                <div className="shrink-0 overflow-y-auto grid grid-cols-2 gap-1.5 mt-2 content-start" style={{ maxHeight: "55%" }}>
-                {fleetMixers.length === 0 ? (
-                  <div className="col-span-2 text-white/40 text-sm text-center py-2" style={{ fontFamily: C.body }}>No trucks — add them under “Trucks”.</div>
-                ) : fleetMixers.map(fleetCard)}
-                {/* Aggregate haulers sit under the mixer cards on one slim line each */}
-                {fleetHaulers.map((t) => <div key={t.label} className="col-span-2">{haulerLine(t)}</div>)}
-                </div>
-              </div>
-            </Panel>
-            </div>
-            <div className={(mobileTab === "pours" ? "contents" : "hidden") + " lg:contents"}>
-            <Panel title="All pours" icon={Droplets} count={currentPours.length} fill>
-              {currentPours.length === 0 ? (
-                <div className="text-white/40 text-sm py-6 text-center" style={{ fontFamily: C.body }}>No pours right now. A continuous pour (&gt;10 yd) appears here once it goes live.</div>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2 mb-3 rounded-lg px-3 py-2" style={{ background: NAVY }}>
-                    <Droplets size={15} color={GREEN} />
-                    <span className="text-white text-sm font-semibold" style={{ fontFamily: C.body }}>{fmtYards(pourProducedYards)} / {fmtYards(pourTotalYards)} CY produced</span>
-                    <span className="text-white/40 text-xs" style={{ fontFamily: C.body }}>· {currentPours.length} pour{currentPours.length === 1 ? "" : "s"} live</span>
-                  </div>
-                  {currentPours.map((o) => <OrderRow key={o.ref} o={o} trucks={trucks} onStatus={changeStatus} onAssign={assign} onCancel={cancelOrder} onEdited={applyOrder} onCreated={addOrder} onDriver={setDriver} />)}
-                </>
-              )}
-            </Panel>
-            </div>
-            <div className={(mobileTab === "today" ? "contents" : "hidden") + " lg:contents"}>
-            <Panel title="Today's orders" icon={List} count={todayOrders.length} fill>
-              {todayOrders.length === 0 ? (
-                <div className="text-white/40 text-sm py-6 text-center" style={{ fontFamily: C.body }}>No orders scheduled for today.</div>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2 mb-3 rounded-lg px-3 py-2" style={{ background: NAVY }}>
-                    <Package size={15} color={ORANGE} />
-                    <span className="text-white text-sm font-semibold" style={{ fontFamily: C.body }}>{fmtYards(todayYards)} CY scheduled today</span>
-                    <span className="text-white/40 text-xs" style={{ fontFamily: C.body }}>· {todayOrders.length} order{todayOrders.length === 1 ? "" : "s"}</span>
-                  </div>
-                  {todayOrders.map((o) => <OrderRow key={o.ref} o={o} trucks={trucks} onStatus={changeStatus} onAssign={assign} onCancel={cancelOrder} onEdited={applyOrder} onCreated={addOrder} onDriver={setDriver} />)}
-                </>
-              )}
-            </Panel>
-            </div>
-            <div className={(mobileTab === "upcoming" ? "contents" : "hidden") + " lg:contents"}>
-            <Panel title="Upcoming orders" icon={CalendarPlus} count={upcomingOrders.length} fill>
-              {upcomingOrders.length === 0 ? (
-                <div className="text-white/40 text-sm py-6 text-center" style={{ fontFamily: C.body }}>Nothing scheduled ahead.</div>
-              ) : (
-                upcomingDays.map((day) => {
-                  const dayOrders = upcomingByDay[day];
-                  const yards = dayOrders.reduce((sum, o) => sum + parseYards(o.qty), 0);
-                  return (
-                    <div key={day} className="mb-5">
-                      <div className="flex items-end justify-between mb-2.5 pb-2" style={{ borderBottom: "2px solid rgba(255,255,255,0.08)" }}>
-                        <div>
-                          <div style={{ fontFamily: C.cond }} className="text-white text-xl font-bold leading-none">{formatOrderDateLong(day)}</div>
-                          <div className="text-white/40 text-xs mt-1" style={{ fontFamily: C.body }}>{dayOrders.length} order{dayOrders.length === 1 ? "" : "s"}</div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div style={{ color: ORANGE, fontFamily: C.cond }} className="text-2xl font-bold leading-none">{fmtYards(yards)}</div>
-                          <div className="text-white/45 text-[10px] uppercase tracking-wide" style={{ fontFamily: C.body }}>CY total</div>
-                        </div>
-                      </div>
-                      {dayOrders.map((o) => <OrderRow key={o.ref} o={o} trucks={trucks} onStatus={changeStatus} onAssign={assign} onCancel={cancelOrder} onEdited={applyOrder} onCreated={addOrder} onDriver={setDriver} compact />)}
-                    </div>
-                  );
-                })
-              )}
-            </Panel>
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+              {alerts.length > 0 && <button onClick={() => setAlerts([])} className="w-full mb-2 rounded-lg py-2 flex items-center justify-center gap-2 text-sm font-bold active:scale-95" style={{ background: "#6aa9ff", color: NAVY_DEEP, fontFamily: C.body }}><Bell size={15} /> New order · tap to stop the alarm</button>}
+              {laterRequests.length > 0 && <>{sectionHead("New requests", "")}{laterRequests.map((o) => boardRow(o, { note: `${formatOrderDate(o.when)} · tap to confirm` }))}</>}
+              {sectionHead("Today", `${fmtYards(todayYards + pourTotalYards)} yd to do${doneToday.length ? ` · ${doneToday.length} done` : ""}`)}
+              {currentPours.length + todayOrders.length === 0 && <div className="text-sm py-4 text-center mb-2" style={{ background: NAVY, color: "rgba(255,255,255,0.55)", fontFamily: C.body }}>{doneToday.length ? "Everything for today is done." : "No orders today."}</div>}
+              {currentPours.map((o) => boardRow(o))}
+              {todayOrders.map((o) => boardRow(o))}
+              {doneToday.map((o) => boardRow(o, { tone: null, note: "Done", dim: ticketsMissing(o) === 0 }))}
+              {upcomingDays.map((day) => {
+                const rows = upcomingByDay[day].filter((o) => o.status !== "requested");
+                return rows.length > 0 && <div key={day} className="mt-4">{sectionHead(formatOrderDateLong(day), `${fmtYards(rows.reduce((sum, o) => sum + parseYards(o.qty), 0))} yd`)}{rows.map((o) => boardRow(o))}</div>;
+              })}
             </div>
           </div>
         </div>
       </div>
+
+      {openOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3" style={{ background: "rgba(0,0,0,0.65)" }} onClick={() => setOpenRef(null)}>
+          <div className="w-full max-w-xl max-h-[94vh] overflow-y-auto rounded-2xl p-3" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)" }} onClick={(e) => e.stopPropagation()}>
+            {openOrder.status === "requested" && <ConfirmOrderButton onConfirm={() => changeStatus(openOrder.ref, "scheduled")} />}
+            <OrderRow key={openOrder.ref} o={openOrder} trucks={trucks} onStatus={changeStatus} onAssign={assign} onCancel={cancelOrder} onEdited={applyOrder} onCreated={addOrder} onDriver={setDriver} />
+            <div className="flex gap-2">
+              <button onClick={() => { setTicketFor(openOrder.ref); setOpenRef(null); }} className="flex-1 rounded-xl py-2.5 text-sm font-bold flex items-center justify-center gap-1.5" style={{ background: ORANGE, color: NAVY_DEEP, fontFamily: C.body }}><UploadCloud size={16} /> Batch tickets</button>
+              <button onClick={() => setOpenRef(null)} className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.15)", fontFamily: C.body }}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {ticketOrder && <TicketModal key={ticketOrder.ref} o={ticketOrder} trucks={trucks} onEdited={applyOrder} onClose={() => setTicketFor(null)} />}
+      {truckRow && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={() => setOpenTruck(null)}>
+          <div className="w-full max-w-sm rounded-2xl p-3" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)", fontFamily: C.body }} onClick={(e) => e.stopPropagation()}>
+            {fleetCard(truckRow)}
+            {truckLoad && <div className="text-sm text-white/75 mt-2 px-1">{truckLoad.driver && truckLoad.driver !== "—" ? `Driver: ${truckLoad.driver}` : "No driver set"} · {fmtYards(parseYards(String(truckLoad.qty ?? "")))} yd</div>}
+            {truckLoad && truckLoad.onsite_at && <div className="mt-2"><SiteClock load={truckLoad} freeMin={freeMin} exempt={isExempt(truckJob)} /></div>}
+            <div className="flex gap-2 mt-3">
+              {truckJob && <button onClick={() => { setOpenRef(truckJob.ref); setOpenTruck(null); }} className="flex-1 rounded-xl py-2.5 text-sm font-bold" style={{ background: ORANGE, color: NAVY_DEEP }}>Open order</button>}
+              <button onClick={() => setOpenTruck(null)} className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.15)" }}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showWeather && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={() => setShowWeather(false)}><WeatherBar /></div>
+      )}
     </div>
     </DriversContext.Provider>
     </FinanceContext.Provider>
@@ -9980,7 +10106,7 @@ function BonusModal({ onClose }) {
 // 150 CY by default), with the % of the way to the next one. Refreshes every
 // minute; `compact` is the small card on the driver tablet, `slim` the single
 // unboxed line on the dispatch board.
-function DailyGoal({ compact = false, slim = false, refreshKey = 0, onYards }) {
+function DailyGoal({ compact = false, slim = false, chip = false, refreshKey = 0, onYards }) {
   const [g, setG] = useState(null);
   const onYardsRef = useRef(onYards);
   useEffect(() => { onYardsRef.current = onYards; });
@@ -10017,6 +10143,13 @@ function DailyGoal({ compact = false, slim = false, refreshKey = 0, onYards }) {
       ))}
     </div>
   );
+  if (chip) {
+    return (
+      <span className="flex items-center gap-1.5 text-sm font-bold whitespace-nowrap" style={{ color: barColor, fontFamily: C.body }} title={`Daily bonus: ${headline}. ${sub}`}>
+        <Trophy size={15} color={barColor} className="shrink-0" />{g.active === false ? headline : g.maxed || !g.next ? `$${g.earned} earned` : `${g.next.pct}% to $${g.next.bonus}`}
+      </span>
+    );
+  }
   if (slim) {
     const short = g.active === false
       ? headline
