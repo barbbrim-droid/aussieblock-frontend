@@ -150,7 +150,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Jan02-v116";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Jan02-v117";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -1831,18 +1831,41 @@ const boardScale = () => (window.innerWidth >= 2400 ? 1.7 : window.innerWidth >=
 // Round mixer marker as an SVG image: number above, pointer toward the heading,
 // optional line underneath (minutes to the yard). Returns the url plus its size.
 const puckWidth = (text) => Math.max(56, String(text).length * 9 + 18);
-function puckSvg({ text, sub, state, heading, parked, faded }) {
-  const c = FLEET_STATES[state], safe = (v) => String(v).replace(/[<>&"]/g, "");
-  const w = Math.max(44, safe(text).length * 9 + 14), full = puckWidth(text);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${full}" height="96" viewBox="${60 - full / 2} 0 ${full} 96" font-family="Arial,sans-serif" text-anchor="middle"${faded ? ' opacity="0.6"' : ""}>`
-    + `<g transform="translate(60 50) rotate(${parked ? 0 : Math.round((heading || 0) - 90)})" fill="${c.color}" stroke="${c.ring}" stroke-width="2.5" stroke-linejoin="round">`
-    + (parked ? "" : `<path d="M14 -8 L26 0 L14 8 Z" fill="${c.ring}"/>`)
-    + `<circle r="17"/><path d="M-11 -4.5 L2 -7.5 L2 7.5 L-11 4.5 Z" fill="#fff" stroke="none"/><path d="M-7 -6.5 L-4 6.5" stroke="${c.color}" stroke-width="2"/><rect x="4" y="-5.5" width="7" height="11" rx="2" fill="#fff" stroke="none"/></g>`
-    + `<rect x="${60 - w / 2}" y="6" width="${w}" height="20" rx="5" fill="#050a14" stroke="${c.ring}" stroke-opacity="0.6"/><text x="60" y="21" font-size="14" font-weight="700" fill="#fff">${safe(text)}</text>`
-    + (sub ? `<text x="60" y="88" font-size="14" font-weight="700" fill="${c.ring}" stroke="#0c1117" stroke-width="3" paint-order="stroke">${safe(sub)}</text>` : "")
+function puckSvg({ text, sub, state, heading, faded }) {
+  const c = FLEET_STATES[state], safe = (v) => String(v).replace(/[<>&"]/g, ""), full = puckWidth(text), w = full - 6;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${full}" height="96" viewBox="${-full / 2} -50 ${full} 96" font-family="Arial,sans-serif" text-anchor="middle"${faded ? ' opacity="0.6"' : ""}>`
+    + `<g transform="rotate(${Math.round((heading || 0) - 90)})" fill="${c.color}" stroke="${c.ring}" stroke-width="2.5" stroke-linejoin="round"><path d="M14 -8 L26 0 L14 8 Z" fill="${c.ring}"/><circle r="17"/>`
+    + `<path d="M-11 -4.5 L2 -7.5 L2 7.5 L-11 4.5 Z" fill="#fff" stroke="none"/><path d="M-7 -6.5 L-4 6.5" stroke="${c.color}" stroke-width="2"/><rect x="4" y="-5.5" width="7" height="11" rx="2" fill="#fff" stroke="none"/></g>`
+    + `<rect x="${-w / 2}" y="-44" width="${w}" height="20" rx="5" fill="#050a14" stroke="${c.ring}" stroke-opacity="0.6"/><text y="-29" font-size="14" font-weight="700" fill="#fff">${safe(text)}</text>`
+    + (sub ? `<text y="38" font-size="14" font-weight="700" fill="${c.ring}" stroke="#0c1117" stroke-width="3" paint-order="stroke">${safe(sub)}</text>` : "")
     + `</svg>`;
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
+
+// Trucks in one spot, or too close to tell apart: a dot on the exact place and a
+// line out to a box listing each one. `sx`/`sy` (1 or -1) say which way the box
+// goes, so it stays on the map. Returns the image and where its dot sits.
+function calloutBox(title, items) {
+  const cell = Math.max(...items.map((n) => n.text.length * 8.5 + 24), 44), cols = Math.min(items.length, cell > 80 ? 1 : 3) || 1;
+  const w = Math.max(cols * cell + 10, title ? title.length * 9 + 24 : 0), h = (title ? 24 : 4) + Math.ceil(items.length / cols) * 24 + 4;
+  return { cell, cols, w, h };
+}
+const CALLOUT_LINE = 30;
+function calloutSvg({ title, items, accent, sx, sy }) {
+  const safe = (v) => String(v).replace(/[<>&"]/g, ""), { cell, cols, w, h } = calloutBox(title, items), L = CALLOUT_LINE, m = 11;
+  const W = w + L + m + 2, H = h + L + m + 2;
+  const ax = sx > 0 ? m : W - m, ay = sy > 0 ? m : H - m;   // the dot
+  const bx = sx > 0 ? m + L : 2, by = sy > 0 ? m + L : 2;    // the box
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Arial,sans-serif" font-weight="700" font-size="14">`
+    + `<line x1="${ax}" y1="${ay}" x2="${ax + sx * (L + 6)}" y2="${ay + sy * (L + 6)}" stroke="${accent}" stroke-width="2.5"/>`
+    + `<circle cx="${ax}" cy="${ay}" r="7.5" fill="${accent}" stroke="#fff" stroke-width="2.5"/>`
+    + `<rect x="${bx}" y="${by}" width="${w}" height="${h}" rx="7" fill="#050a14" stroke="${accent}" stroke-width="2"/>`
+    + (title ? `<text x="${bx + 10}" y="${by + 19}" fill="${accent}">${safe(title)}</text>` : "")
+    + items.map((n, i) => { const x = bx + 7 + (i % cols) * cell, y = by + (title ? 24 : 4) + Math.floor(i / cols) * 24; return `<circle cx="${x + 8}" cy="${y + 12}" r="5" fill="${n.fill}" stroke="${n.ring}"/><text x="${x + 17}" y="${y + 17}" fill="#fff">${safe(n.text)}</text>`; }).join("")
+    + `</svg>`;
+  return { url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`, W, H, ax, ay };
+}
+const atTheYard = (t) => t.lat != null && milesBetween(t, PLANT) < 0.35;
 
 // Real Google map of the fleet. Falls back to the stylized SVG map if Maps JS
 // isn't available (no key, or the Maps JavaScript API isn't enabled yet).
@@ -1863,38 +1886,66 @@ function GoogleFleetMap({ trucks, sites = [], fill = false, puckFor, onTruck }) 
   const drawPucks = (maps) => {
     const k = boardScale();
     const located = trucksRef.current.filter((t) => isMixer(t) && t.lat != null && t.lng != null);
-    // Trucks sitting together (the yard, or two at one pour) fan out side by side.
+    const seen = new Set();
+    const put = (id, pos, url, w, h, ax, ay, z, title, shape, onClick) => {
+      seen.add(id);
+      let p = pucksRef.current[id];
+      if (!p) {
+        p = pucksRef.current[id] = { marker: new maps.Marker({ map: mapRef.current }), key: "" };
+        p.marker.addListener("click", () => p.onClick && p.onClick());
+      }
+      p.onClick = onClick;
+      p.marker.setPosition(pos);
+      const key = `${url}|${k}|${title}|${z}`;
+      if (p.key === key) return;
+      p.key = key;
+      p.marker.setTitle(title);
+      p.marker.setZIndex(z);
+      p.marker.setIcon({ url, scaledSize: new maps.Size(w * k, h * k), anchor: new maps.Point(ax * k, ay * k) });
+      p.marker.setShape(shape);
+    };
+    const zoom = mapRef.current.getZoom() || 11, world = 256 * 2 ** zoom, mid = mapRef.current.getCenter();
+    const merc = (lat) => (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * world;
+    const W = elRef.current?.clientWidth || 800, H = elRef.current?.clientHeight || 600;
+    const toPx = (pos) => [W / 2 + (pos.lng - (mid ? mid.lng() : MAP_CENTER.lng)) / 360 * world, H / 2 + merc(pos.lat) - merc(mid ? mid.lat() : MAP_CENTER.lat)];
+    const taken = [];   // screen rectangles already spoken for: [x1, y1, x2, y2]
+    const clash = (q) => taken.reduce((sum, o) => sum + Math.max(0, Math.min(q[2], o[2]) - Math.max(q[0], o[0])) * Math.max(0, Math.min(q[3], o[3]) - Math.max(q[1], o[1])), 0);
+    const callout = (id, pos, title, list, accent, z) => {
+      const info = list.map((t) => ({ t, ...puckRef.current(t) }));
+      const items = info.map((x) => ({ text: shortTruck(x.t.label) + (x.sub ? ` ${x.sub}` : ""), fill: FLEET_STATES[x.state].color, ring: FLEET_STATES[x.state].ring }));
+      // Of the four corners, take the one that covers the least: other trucks and
+      // boxes first, and running off the map counts heaviest.
+      const [px, py] = toPx(pos), b = calloutBox(title, items), L = CALLOUT_LINE * k, bw = b.w * k, bh = b.h * k;
+      const best = [[1, -1], [-1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
+        const q = [x > 0 ? px + L : px - L - bw, y > 0 ? py + L : py - L - bh]; q.push(q[0] + bw, q[1] + bh);
+        const off = (Math.max(0, -q[0]) + Math.max(0, q[2] - W)) * bh + (Math.max(0, -q[1]) + Math.max(0, q[3] - H)) * bw;
+        return { x, y, q, cost: clash(q) + off * 3 };
+      }).reduce((m, d) => (d.cost < m.cost - 1 ? d : m));
+      const sx = best.x, sy = best.y;
+      taken.push(best.q);
+      const c = calloutSvg({ title, items, accent: accent || FLEET_STATES[info[0].state].ring, sx, sy });
+      put(id, pos, c.url, c.W, c.H, c.ax, c.ay, z, list.map((t) => t.label).join(", ") || "Yard", { type: "rect", coords: [0, 0, c.W * k, c.H * k] },
+        () => list.length && onTruckRef.current && onTruckRef.current(list.map((t) => t.label)));
+    };
+    const byName = (a, b) => a.label.localeCompare(b.label);
+    // Trucks that would land on top of each other at this zoom share one callout;
+    // zooming in splits them.
+    const perPx = 156543 * Math.cos(PLANT.lat * Math.PI / 180) / 2 ** zoom / 1609.34;   // miles per pixel
     const groups = [];
-    for (const t of located) {
-      const g = groups.find((x) => milesBetween(x[0], t) < 0.12);
+    for (const t of located.filter((x) => !atTheYard(x)).sort(byName)) {
+      const g = groups.find((x) => milesBetween(x[0], t) < Math.max(0.12, 44 * k * perPx));
       if (g) g.push(t); else groups.push([t]);
     }
-    const seen = new Set();
-    for (const g of groups) {
-      g.sort((a, b) => a.label.localeCompare(b.label));
-      const atYard = milesBetween(g[0], PLANT) < 0.35;
-      g.forEach((t, i) => {
-        seen.add(t.label);
-        const { state, sub } = puckRef.current(t);
-        const row = Math.floor(i / 4), inRow = Math.min(4, g.length - row * 4);
-        const dx = ((i % 4) - (inRow - 1) / 2) * 52, dy = (atYard ? 48 : 0) + row * 66;
-        const full = puckWidth(shortTruck(t.label));
-        const url = puckSvg({ text: shortTruck(t.label), sub, state, heading: t.heading, parked: state === "yard", faded: isStale(t.updated_at, 600) });
-        const key = `${url}|${dx}|${dy}|${k}`;
-        let p = pucksRef.current[t.label];
-        if (!p) {
-          p = pucksRef.current[t.label] = { marker: new maps.Marker({ map: mapRef.current, title: t.label, zIndex: 10 }), key: "" };
-          p.marker.addListener("click", () => onTruckRef.current && onTruckRef.current(t.label));
-        }
-        p.marker.setPosition({ lat: t.lat, lng: t.lng });
-        p.marker.setZIndex(state === "yard" ? 10 : 20);   // working trucks over parked ones
-        if (p.key !== key) {
-          p.key = key;
-          p.marker.setIcon({ url, scaledSize: new maps.Size(full * k, 96 * k), anchor: new maps.Point((full / 2 - dx) * k, (50 - dy) * k) });
-          p.marker.setShape({ type: "circle", coords: [(full / 2) * k, 50 * k, 24 * k] });   // tap the round part
-        }
-      });
+    const ORDER = ["pouring", "enroute", "returning", "loading", "other", "yard"], rank = (t) => ORDER.indexOf(puckRef.current(t).state);
+    taken.push(...[PLANT, ...groups.map((g) => g[0])].map((t) => { const [x, y] = toPx(t); return [x - 10 * k, y - 10 * k, x + 10 * k, y + 10 * k]; }));
+    for (const [t] of groups.filter((g) => g.length === 1)) {
+      const { state, sub } = puckRef.current(t), text = shortTruck(t.label), full = puckWidth(text), [x, y] = toPx(t);
+      taken.push([x - full / 2 * k, y - 46 * k, x + full / 2 * k, y + (sub ? 42 : 20) * k]);
+      put(t.label, { lat: t.lat, lng: t.lng }, puckSvg({ text, sub, state, heading: t.heading, faded: isStale(t.updated_at, 600) }), full, 96, full / 2, 50, 20, t.label,
+        { type: "circle", coords: [(full / 2) * k, 50 * k, 24 * k] }, () => onTruckRef.current && onTruckRef.current([t.label]));
     }
+    for (const g of groups.filter((x) => x.length > 1)) callout(`g:${g.map((t) => t.label).join("+")}`, { lat: g[0].lat, lng: g[0].lng }, "", g.sort((a, b) => rank(a) - rank(b)), null, 20);
+    callout("yard", { lat: PLANT.lat, lng: PLANT.lng }, "Yard", located.filter(atTheYard).sort(byName), ORANGE, 10);
     for (const label of Object.keys(pucksRef.current)) if (!seen.has(label)) { pucksRef.current[label].marker.setMap(null); delete pucksRef.current[label]; }
   };
 
@@ -1929,7 +1980,7 @@ function GoogleFleetMap({ trucks, sites = [], fill = false, puckFor, onTruck }) 
     const b = new maps.LatLngBounds();
     b.extend({ lat: PLANT.lat, lng: PLANT.lng });
     located.forEach((s) => b.extend(geocodeRef.current[s.site]));
-    mapRef.current.fitBounds(b, puckRef.current ? Math.min(110, Math.round((elRef.current?.clientHeight || 700) * 0.16)) : 70);   // 70px padding around the markers
+    mapRef.current.fitBounds(b, puckRef.current ? Math.max(60, Math.min(110, Math.round((elRef.current?.clientHeight || 700) * 0.16))) : 70);   // 70px padding around the markers
   };
 
   // A dot at each job site (geocoded from the order's address) so staff can eyeball
@@ -1985,7 +2036,8 @@ function GoogleFleetMap({ trucks, sites = [], fill = false, puckFor, onTruck }) 
         disableDefaultUI: true, zoomControl: true, mapTypeControl: true,
         styles: MAP_DARK_STYLE,
       });
-      new maps.Marker({
+      if (puckRef.current) mapRef.current.addListener("idle", () => drawPucks(maps));
+      else new maps.Marker({
         position: { lat: PLANT.lat, lng: PLANT.lng }, map: mapRef.current, title: "Yard — 2951 E FM 2105, San Angelo",
         icon: { path: maps.SymbolPath.CIRCLE, scale: 7, fillColor: ORANGE, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 2 },
         label: { text: "Yard", color: "#e7732a", fontSize: "11px", fontWeight: "700" },
@@ -8782,7 +8834,7 @@ function DispatchApp({ email, role, onLogout }) {
   const [msgUnread, setMsgUnread] = useState(0);   // total unread driver→dispatch messages
   const [openRef, setOpenRef] = useState(null);       // order opened from the board (all its controls)
   const [ticketFor, setTicketFor] = useState(null);   // order whose batch tickets are open
-  const [openTruck, setOpenTruck] = useState(null);   // truck tapped on the map
+  const [openTruck, setOpenTruck] = useState([]);     // truck(s) tapped on the map
   const [showWeather, setShowWeather] = useState(false);
   const [standby, setStandby] = useState(null);       // free minutes on site + customers who don't pay standby, from the price sheet
   useEffect(() => {
@@ -9168,9 +9220,10 @@ function DispatchApp({ email, role, onLogout }) {
   const doneToday = allCompleted.filter((o) => o.when === today).sort(byTimeAsc);
   const openOrder = openRef ? annotated.find((o) => o.ref === openRef) : null;
   const ticketOrder = ticketFor ? annotated.find((o) => o.ref === ticketFor) : null;
-  const truckRow = openTruck ? trucks.find((t) => t.label === openTruck) : null;
-  const truckJob = truckRow ? truckStatus(truckRow).job : null;
-  const truckLoad = truckJob ? orderTrucks(truckJob).filter((l) => l.truck === openTruck && LIVE_POUR_STATUS.includes(l.status)).pop() : null;
+  const tapped = openTruck.map((label) => trucks.find((t) => t.label === label)).filter(Boolean).map((t) => {
+    const job = truckStatus(t).job;
+    return { t, job, load: job ? orderTrucks(job).filter((l) => l.truck === t.label && LIVE_POUR_STATUS.includes(l.status)).pop() : null };
+  });
   const boardRow = (o, opts = {}) => <BoardRow key={o.ref} o={o} {...rowState(o)} {...opts} onOpen={setOpenRef} onTicket={o.status === "requested" ? null : setTicketFor} freeMin={freeMin} exempt={isExempt(o)} />;
   const sectionHead = (title, right) => (
     <div className="flex items-baseline justify-between gap-3 mb-2 mt-1">
@@ -9346,16 +9399,18 @@ function DispatchApp({ email, role, onLogout }) {
         </div>
       )}
       {ticketOrder && <TicketModal key={ticketOrder.ref} o={ticketOrder} trucks={trucks} onEdited={applyOrder} onClose={() => setTicketFor(null)} />}
-      {truckRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={() => setOpenTruck(null)}>
-          <div className="w-full max-w-sm rounded-2xl p-3" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)", fontFamily: C.body }} onClick={(e) => e.stopPropagation()}>
-            {fleetCard(truckRow)}
-            {truckLoad && <div className="text-sm text-white/75 mt-2 px-1">{truckLoad.driver && truckLoad.driver !== "—" ? `Driver: ${truckLoad.driver}` : "No driver set"} · {fmtYards(parseYards(String(truckLoad.qty ?? "")))} yd</div>}
-            {truckLoad && truckLoad.onsite_at && <div className="mt-2"><SiteClock load={truckLoad} freeMin={freeMin} exempt={isExempt(truckJob)} /></div>}
-            <div className="flex gap-2 mt-3">
-              {truckJob && <button onClick={() => { setOpenRef(truckJob.ref); setOpenTruck(null); }} className="flex-1 rounded-xl py-2.5 text-sm font-bold" style={{ background: ORANGE, color: NAVY_DEEP }}>Open order</button>}
-              <button onClick={() => setOpenTruck(null)} className="flex-1 rounded-xl py-2.5 text-sm font-semibold text-white" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.15)" }}>Close</button>
-            </div>
+      {tapped.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.65)" }} onClick={() => setOpenTruck([])}>
+          <div className="w-full max-w-sm max-h-[92vh] overflow-y-auto rounded-2xl p-3" style={{ background: NAVY_DEEP, border: "1px solid rgba(255,255,255,0.15)", fontFamily: C.body }} onClick={(e) => e.stopPropagation()}>
+            {tapped.map(({ t, job, load }) => (
+              <div key={t.label} className="mb-4">
+                {fleetCard(t)}
+                {load && <div className="text-sm text-white/75 mt-2 px-1">{load.driver && load.driver !== "—" ? `Driver: ${load.driver}` : "No driver set"} · {fmtYards(parseYards(String(load.qty ?? "")))} yd</div>}
+                {load && load.onsite_at && <div className="mt-2"><SiteClock load={load} freeMin={freeMin} exempt={isExempt(job)} /></div>}
+                {job && <button onClick={() => { setOpenRef(job.ref); setOpenTruck([]); }} className="w-full mt-2 rounded-xl py-2.5 text-sm font-bold" style={{ background: ORANGE, color: NAVY_DEEP }}>Open order</button>}
+              </div>
+            ))}
+            <button onClick={() => setOpenTruck([])} className="w-full rounded-xl py-2.5 text-sm font-semibold text-white" style={{ background: NAVY, border: "1px solid rgba(255,255,255,0.15)" }}>Close</button>
           </div>
         </div>
       )}
