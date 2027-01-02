@@ -140,7 +140,7 @@ function pickCurrentOrder(orders) {
 }
 // Options for the customer order form. Edit to match what you sell.
 const MIXES = ["3000 PSI", "3500 PSI", "4000 PSI", "4500 PSI", "5000 PSI"];
-const BUILD_TAG = "build Dec30-v114";   // bump on each deploy to verify clients aren't cached
+const BUILD_TAG = "build Jan02-v115";   // bump on each deploy to verify clients aren't cached
 const DISPATCH_PHONE = "940-577-7475";   // dispatch line — customers can call OR text it (one number, two-way)
 const DISPATCH_TEL = "+19405777475";     // E.164 for tel:/sms: links
 // A driver's phone as stored on their login (any punctuation) -> "325-262-1710" for
@@ -9022,7 +9022,7 @@ function DispatchApp({ email, role, onLogout }) {
           </div>
 
           {/* Daily yardage bonus — the batch plant operator watches this from here. */}
-          <div className="shrink-0"><DailyGoal compact refreshKey={completedTodayYards} onYards={setBonusYards} /></div>
+          <div className="shrink-0 -my-1"><DailyGoal slim refreshKey={completedTodayYards} onYards={setBonusYards} /></div>
 
           {err && (
             <div className="rounded-xl px-3 py-2.5 text-sm mb-4" style={{ background: "rgba(239,83,80,0.12)", border: "1px solid rgba(239,83,80,0.4)", color: "#ff8a85", fontFamily: C.body }}>
@@ -9978,8 +9978,9 @@ function BonusModal({ onClose }) {
 // Daily yardage bonus — the same bar for the drivers and the batch plant operator
 // (dispatch board). Yards poured today against the tiers ($25 at 100 CY, $50 at
 // 150 CY by default), with the % of the way to the next one. Refreshes every
-// minute; `compact` is the one-line strip for the dispatch board header.
-function DailyGoal({ compact = false, refreshKey = 0, onYards }) {
+// minute; `compact` is the small card on the driver tablet, `slim` the single
+// unboxed line on the dispatch board.
+function DailyGoal({ compact = false, slim = false, refreshKey = 0, onYards }) {
   const [g, setG] = useState(null);
   const onYardsRef = useRef(onYards);
   useEffect(() => { onYardsRef.current = onYards; });
@@ -10007,15 +10008,28 @@ function DailyGoal({ compact = false, refreshKey = 0, onYards }) {
   const notCounted = g.excluded_yards > 0 ? ` (+${fmtYards(g.excluded_yards)} CY to ${(g.excluded_customers || [])[0] || "an excluded customer"}, not counted)` : "";
   const sub = (g.maxed ? `${fmtYards(g.yards)} CY poured today` : g.next ? `${fmtYards(g.yards)} CY poured · ${fmtYards(g.next.remaining)} more to ${fmtYards(g.next.yards)}` : "") + notCounted;
   const Bar = (
-    <div className="relative w-full rounded-full overflow-visible" style={{ height: compact ? 8 : 12, background: "rgba(255,255,255,0.10)" }}>
+    <div className="relative w-full rounded-full overflow-visible" style={{ height: slim ? 6 : compact ? 8 : 12, background: "rgba(255,255,255,0.10)" }}>
       <div className="h-full rounded-full transition-all duration-700" style={{ width: `${pct}%`, background: barColor }} />
       {g.tiers.map((t) => (
         <div key={t.yards} className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2" style={{ left: `${Math.min(100, (t.yards / top) * 100)}%` }}>
-          <div className="rounded-full" style={{ width: compact ? 10 : 14, height: compact ? 10 : 14, background: t.hit ? GREEN : NAVY_DEEP, border: `2px solid ${t.hit ? GREEN : "rgba(255,255,255,0.45)"}` }} />
+          <div className="rounded-full" style={{ width: slim || compact ? 10 : 14, height: slim || compact ? 10 : 14, background: t.hit ? GREEN : NAVY_DEEP, border: `2px solid ${t.hit ? GREEN : "rgba(255,255,255,0.45)"}` }} />
         </div>
       ))}
     </div>
   );
+  if (slim) {
+    const short = g.active === false
+      ? headline
+      : [g.earned > 0 ? `$${g.earned} earned` : "", !g.maxed && g.next ? `${g.next.pct}% to $${g.next.bonus}` : ""].filter(Boolean).join(" · ");
+    return (
+      <div className="flex items-center gap-2 px-1 min-w-0 text-xs leading-none" style={{ fontFamily: C.body }} title={`Daily bonus: ${headline}. ${sub}`}>
+        <Trophy size={14} color={barColor} className="shrink-0" />
+        <span className="font-bold whitespace-nowrap shrink-0" style={{ color: barColor }}><span className="hidden sm:inline text-white/55 font-semibold">Daily bonus </span>{short}</span>
+        <div className="flex-1 min-w-0 px-1">{Bar}</div>
+        <span className="text-white/55 whitespace-nowrap shrink-0">{fmtYards(g.yards)}{g.next ? ` / ${fmtYards(g.next.yards)}` : ""} CY</span>
+      </div>
+    );
+  }
   if (compact) {
     return (
       <div className="rounded-xl px-3 py-2 flex items-center gap-3 min-w-0" style={{ background: NAVY, border: `1px solid ${barColor}55` }} title="Daily yardage bonus — drivers and the batch plant operator">
