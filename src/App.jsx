@@ -3941,7 +3941,7 @@ function heaterReply(st) {
   const code = alarm ? d.slice(3).join(" ") : "";
   return { words, alarm, name: HEATER_ALARMS[code], code };
 }
-const HEATER_LIMITS = { heat: [60, 104], cool: [45, 90] };
+const HEATER_LIMITS = { heat: [60, 106], cool: [45, 90] };
 function HeaterPanel({ initial, onChange }) {
   const [st, setSt] = useState(initial);
   const [mode, setMode] = useState(initial.mode);
